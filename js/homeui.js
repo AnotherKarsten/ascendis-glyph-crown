@@ -1,0 +1,369 @@
+// Ascendis: Glyph Crown – Oberfläche der Heimatwelt-Epoche: Kammer unter der Hauptstadt, Aufbruch ins All,
+// und die begleitende Einführung (Menüpunkte und Bauwerke erscheinen nach und nach, abschaltbar).
+(function () {
+  const D = ST.DATA, G = ST.Game, H = () => ST.Home, UI = () => ST.UI;
+  const T = (k, p) => ST.T(k, p), fmt = (n, d) => ST.i18n.fmt(n, d), I = (n, c) => ST.icon(n, c);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const S = () => UI().state;
+  const scene = (name, extra) => `<canvas class="scene fit ev-scene" width="680" height="240" data-scene="ev:${name}" data-color="${S().factions[0].color}" ${extra || ''}></canvas>`;
+  const varo = (text, small) => UI().voiceBox(UI().figure('varo', small ? 48 : 64, 'data-talk="1"'), T('varoName'), T('varoRoleFull'), text, small ? 'small' : '');
+  const fxList = fx => `<ul class="ev-fx">${fx.map(UI().eventFx).join('')}</ul>`;
+
+  // ---------- Kammer unter der Hauptstadt: Karte im Planetenfenster ----------
+  function chamberCard(s, pl) {
+    const c = pl.chamber; if (!c || pl.owner !== 0) return '';
+    const steps = [1, 2, 3].map(i => `<span class="dig-step ${c.stage >= i ? 'done' : ''}">${I(i === 3 ? 'star' : i === 2 ? 'research' : 'ruin')}<small>${T('chStep_' + i)}</small></span>`).join('<i class="dig-line"></i>');
+    let body;
+    if (c.pick0) body = `<p>${T('chPickWait')}</p><div class="actions"><button class="btn ruin" data-action="chamber-show" data-stage="1">${I('next')} ${T('chPickBtn')}</button></div>`;
+    else if (c.stage >= 3) body = `<p>${T('chDone')}</p>`;
+    else {
+      const o = H().chamberOption(s, pl);
+      body = `<p>${T('chNext_' + (c.stage + 1))}</p>
+        ${o.queued ? `<span class="sub">${I('industry')} ${T('digRunning')}</span>` : `<div class="cost">${UI().costHtml(o.cost, s.factions[0], pl)}</div><div class="actions"><button class="btn ruin" data-action="chamber-dig" data-id="${pl.id}" ${o.affordable ? '' : 'disabled'}>${I('ruin')} ${T('chDig', { n: c.stage + 1 })}</button></div>`}`;
+    }
+    const reread = c.stage ? `<div class="ch-reread">${[0, 1, 2, 3].filter(i => i <= c.stage).map(i => `<button class="link" data-action="chamber-show" data-stage="${i}">${I('messages')} ${T('chStepShort_' + i)}</button>`).join('')}</div>` : '';
+    return `<div class="ruin-card chamber-card"><div class="ruin-head">${I('ruin')}<div class="grow"><b>${T('chamberTitle')}</b><div class="sub">${T('chamberSub')}</div></div></div>
+      <div class="dig-steps">${steps}</div>${body}${reread}</div>`;
+  }
+
+  // ---------- Aufträge des Rates: fünf Heimataufträge, drei davon öffnen das Fenster ins All ----------
+  const pct = v => Math.round(v * 100);
+  function taskGoal(s, f, h, t) {
+    if (t.id === 'works') return T('htG_works', { a: Math.min(3, G.bl(h, 'factory')), b: Math.min(3, G.bl(h, 'mine')) });
+    if (t.id === 'growth') return T('htG_growth', { a: Math.min(2, G.bl(h, 'farm')), b: fmt(Math.min(18, h.pop), 0) });
+    return T('htG_' + t.id, { a: t.have, n: t.need });
+  }
+  function tasksCard(s, pl) {
+    const f = s.factions[0];
+    if (!f.sky || pl.owner !== 0 || pl.id !== f.home) return '';
+    const list = H().taskList(s, f), done = H().tasksDone(f), need = H().RULE.tasks;
+    if (done >= list.length) return '';
+    const open = H().windowOpen(f);
+    const head = open ? T('htHeadOpen', { n: done, m: list.length }) : T('htHead', { n: Math.min(done, need), m: need });
+    const rows = list.map(t => `<div class="ht-row ${t.done != null ? 'done' : ''}">
+      <span class="ht-ico">${I(t.icon)}</span><b class="ellipsis">${T('htN_' + t.id)}</b><span class="tag good ht-fx">${T('htFx_' + t.fx, { n: pct(t.v) })}</span><span class="ht-st">${t.done != null ? I('check') : ''}</span>
+      <span class="sub ht-goal">${taskGoal(s, f, pl, t)}</span><span class="ht-bar"><i style="width:${Math.round(100 * Math.min(1, t.have / t.need))}%"></i></span></div>`).join('');
+    return `<div class="ruin-card tasks-card"><div class="ruin-head">${I('goal')}<div class="grow"><b>${T('htTitle')}</b><div class="sub">${head}</div></div>
+      <details class="ht-help"><summary>${I('help')}</summary></details></div>
+      <div class="ht-helptext sub">${T('htHelp', { n: need })}</div><div class="ht-rows">${rows}</div></div>`;
+  }
+  // ---------- Rat der Hauptstadt: Mira Solen stellt die Aufträge vor und kommentiert sie ----------
+  const solenFig = sz => `<canvas class="face fig" width="${sz}" height="${Math.round(sz * 1.15)}" data-species="human" data-seed="4" data-color="#6fa8dc" data-talk="1" data-bare="1"></canvas>`;
+  const haasFig = sz => `<canvas class="face fig" width="${sz}" height="${Math.round(sz * 1.15)}" data-species="human" data-seed="3" data-color="#c97a6a" data-talk="1" data-bare="1"></canvas>`;
+  const cnFrame = (sub, extra) => UI().vframe(Object.assign({ bg: 'ev:vmbg', kind: 'council', person: solenFig(170), tag: `${I('goal')} ${T('cnName')} · ${T('cnTag')}`, sub, big: true }, extra || {}));
+  // Heimatwelt im Seitenfeld öffnen und eine Karte kurz aufleuchten lassen
+  function focusHome(sel) {
+    const s = S(), h = s.planets[s.factions[0].home]; if (!h || h.owner !== 0) return;
+    UI().view = { type: 'planet', id: h.id }; UI().planetTab = 'overview'; ST.Render.R.sel = { type: 'system', id: h.systemId }; UI().renderSide();
+    const el = document.querySelector('#side ' + sel); if (!el) return;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('card-pulse'); setTimeout(() => el.classList.remove('card-pulse'), 4200);
+  }
+  // Einmal in Runde 3: Videobotschaft der Ratsvorsitzenden mit den fünf Aufträgen
+  function showCouncil() {
+    const s = S(), f = s.factions[0], h = s.planets[f.home];
+    if (!f.sky || f.councilIntro != null || s.turn < 3 || !h || h.owner !== 0 || H().windowOpen(f) || H().tasksDone(f) >= H().RULE.tasks) return Promise.resolve();
+    f.councilIntro = s.turn;
+    const rows = H().taskList(s, f).map(t => `<div class="cn-row">${I(t.icon)}<b>${T('htN_' + t.id)}</b><span class="sub ellipsis">${taskGoal(s, f, h, t)}</span><span class="tag good">${T('htFx_' + t.fx, { n: pct(t.v) })}</span></div>`).join('');
+    const steps = [cnFrame(T('cnIntro1')), cnFrame(T('cnIntro2')) + `<div class="cn-list"><div class="vm-reply-head">${I('goal')} ${T('cnListHead')}</div>${rows}</div>`];
+    return UI().vmCall({ cls: 'council-call no-chr', top: T('vmIncoming'), who: T('cnName'), role: T('cnRole'), steps, btns: [`${I('next')} ${T('continue')}`, `${I('home')} ${T('cnToHome')}`], connect: true })
+      .then(() => focusHome('.tasks-card'));
+  }
+  // Auftrag erfüllt: ein Satz der Ratsvorsitzenden mit Klang; beim dritten meldet sie sich per Videobotschaft
+  async function taskToasts(s, msgs) {
+    const f = s.factions[0], need = H().RULE.tasks;
+    for (const m of msgs) if (m.homeTask) {
+      const n = m.params.n, t = H().TASKS.find(x => x.id === m.homeTask), fx = T('htFx_' + t.fx, { n: pct(t.v) });
+      if (n === need && !H().windowOpen(f)) {
+        const miss = [];
+        if (!H().hasObservatory(s, f)) miss.push(T('b_radar'));
+        if (G.lvl(f, 'sensors') < H().winSensors(f)) miss.push(T('t_sensors') + ' ' + H().winSensors(f));
+        const say = `${T('cnDone')} ${miss.length ? T('cnDoneMiss', { list: miss.join(', ') }) : T('cnDoneReady')}`;
+        await UI().vmCall({ cls: 'council-call no-chr', top: T('vmIncoming'), who: T('cnName'), role: T('cnRole'), connect: true, btns: [T('continue')],
+          steps: [cnFrame(say, { tag: `${I('goal')} ${T('cnDoneTag')}` }) + `<div class="story-gain vm-gain"><b>${T('htToast', { task: T('htN_' + t.id), fx })}</b></div>`],
+          onStep: () => ST.Audio.jingle('milestone', true) || ST.Audio.sfx('fanfare') });
+        continue;
+      }
+      UI().toast(T('cnToast', { name: T('cnName'), say: T('cnSay_' + t.id), task: T('htN_' + t.id), fx }) + (n < need && !H().windowOpen(f) ? ' ' + T('htToastN', { n, m: need }) : ''), 'gold', 'goal');
+      ST.Audio.jingle('milestone', true) || ST.Audio.sfx('fanfare');
+    }
+  }
+
+  // ---------- Angekündigter Piratenüberfall: Warnung von Oberst Haas, Karte auf der Heimat ----------
+  function raidCard(s, pl) {
+    const f = s.factions[0];
+    if (pl.owner !== 0 || pl.id !== f.home || !H().raidOn(f)) return '';
+    const v = H().raidVals(s, f); if (!v) return '';
+    const left = Math.max(0, f.raid.at - s.turn);
+    return `<div class="ruin-card raid-card"><div class="ruin-head">${I('weapons')}<div class="grow"><b>${T('rdCardT')}</b><div class="sub">${left ? T('rdCardSub', { n: left, c: v.chance }) : T('rdCardSubNow')}</div></div>
+      <details class="ht-help"><summary>${I('help')}</summary></details></div><div class="ht-helptext sub">${T('rdCardTip')}</div>
+      <div class="rd-vs"><span>${I('event')} ${T('rdPir')} <b>${fmt(v.p)}</b></span><span class="rd-bar"><i style="width:${v.chance}%"></i></span><span>${T('rdOurs')} <b>${fmt(v.def)}</b> ${I('defense')}</span></div></div>`;
+  }
+  async function showRaidWarn(s, msgs) {
+    // Ausgang der Schlacht (der Bericht kam schon): kurze Meldung mit Beute oder Verlust
+    for (const x of msgs) if (x.raidDone) { UI().toast(T(x.key, Object.assign({}, x.params, { planet: esc(x.params.planet) })), x.raidDone === 'won' ? 'gold' : 'bad', 'weapons'); }
+    const m = msgs.find(x => x.raidWarn); if (!m) return;
+    const f = s.factions[0], h = s.planets[f.home], v = H().raidVals(s, f); if (!v) return;
+    const stat = (icon, label, val) => `<div class="col-stat">${I(icon)}<span class="sub">${label}</span><b>${val}</b></div>`;
+    const lage = `<div class="col-stats rd-stats">${stat('event', T('rdPir'), fmt(v.p))}${stat('defense', T('rdOurs'), fmt(v.def))}${stat('weapons', T('rdChance'), v.chance + ' %')}</div>
+      <div class="rd-helps"><span class="vm-reply-head">${I('help')} ${T('rdHelps')}</span><span class="tag">${I('battery')} ${T('rdHelp_bat')}</span><span class="tag">${I('fleet')} ${T('rdHelp_ships')}</span><span class="tag">${I('credits')} ${T('rdHelp_money')}</span></div>`;
+    const steps = [
+      UI().vframe({ bg: 'ev:raid', attrs: `data-planet="${h.id}"`, pip: haasFig(84), tag: `${I('sensors')} ${T('rdWarnTag', { planet: esc(h.name) })}`, sub: T('rdWarn', { n: m.params.n }), big: true }),
+      UI().vframe({ bg: 'ev:vmbg', kind: 'bridge', person: haasFig(170), tag: `${I('weapons')} ${T('mlIntelName')} · ${T('mlIntelRole')}`, sub: T('rdWarn2'), big: true }) + lage,
+    ];
+    await UI().vmCall({ cls: 'raid-call urgent no-chr', top: T('vmUrgent'), who: T('mlIntelName'), role: T('mlIntelRole'), steps, btns: [`${I('next')} ${T('continue')}`, `${I('home')} ${T('cnToHome')}`], connect: true, sfx: 'alarm' });
+    focusHome('.raid-card');
+  }
+
+
+  // ---------- Erste Male: kurze Videobotschaft einer festen Person mit genau einer Wahl ----------
+  const FS_WHO = { trade: { seed: 5, col: '#f0c060', bg: 'trade', icon: 'credits' }, patent: { seed: 8, col: '#5fd3d3', bg: 'lab', icon: 'flask' },
+    wear: { seed: 10, col: '#9fb4c8', bg: 'bridge', icon: 'repair' }, contact: { seed: 13, col: '#b48ce0', bg: 'office', icon: 'diplomacy' } };
+  const fsFig = (k, sz) => `<canvas class="face fig" width="${sz}" height="${Math.round(sz * 1.15)}" data-species="human" data-seed="${FS_WHO[k].seed}" data-color="${FS_WHO[k].col}" data-talk="1" data-bare="1"></canvas>`;
+  const invName = key => { const [kind, id] = key.split(':'); return T(({ building: 'b_', ship: 's_', project: 'pj_', tech: 'tc_' })[kind] + id); };
+  function fsParams(s, p) {
+    const f = s.factions[0], fl = p.fleet != null ? s.fleets.find(x => x.id === p.fleet) : null;
+    return { item: p.key ? invName(p.key) : '', fleet: fl ? esc(fl.name) : '', w: fl ? G.fleetWear(fl) : 0, r: fl ? Math.round(G.failRisk(G.fleetWear(fl)) * 100) : 0,
+      name: p.other != null ? esc(s.factions[p.other].name) : '' };
+  }
+  const fsFrame = (k, sub, tag) => UI().vframe({ bg: 'ev:vmbg', kind: FS_WHO[k].bg, person: fsFig(k, 170), tag: `${I(FS_WHO[k].icon)} ${tag}`, sub, big: true });
+  async function showFirsts(s) {
+    const f = s.factions[0];
+    while (f.firstPend && f.firstPend.length) {
+      const p = f.firstPend[0], k = p.kind, par = fsParams(s, p);
+      const opts = ST.Firsts.options(s, f, p);
+      const reply = UI().replyBox(T('fsAskHead'), opts.map(o => ({ action: 'first-pick', data: `data-opt="${o.opt}" ${o.can ? '' : 'disabled'}`, label: T('fs' + o.opt.toUpperCase() + '_' + k), hint: T('fsH' + o.opt.toUpperCase() + '_' + k), fx: o.fx })));
+      const steps = [fsFrame(k, T('fsSay_' + k, par), `${T('fsName_' + k)} · ${T('fsTag_' + k)}`), fsFrame(k, T('fsAsk_' + k, par), `${I('help')} ${T('fsFirst_' + k)}`) + reply];
+      await UI().vmCall({ cls: 'first-call no-chr', top: T('vmIncoming'), who: T('fsName_' + k), role: T('fsRole_' + k), steps, btns: [`${I('next')} ${T('continue')}`, T('continue')], connect: true,
+        onStep: st => { if (st === 0) ST.Audio.jingle('discovery', true) || ST.Audio.sfx('research'); } });
+      // Ohne Antwort geschlossen: die Wahl bleibt offen und kommt in der nächsten Runde wieder (dann entscheidet die Regel)
+      if (f.firstPend[0] === p) break;
+    }
+  }
+  function pickFirst(opt) {
+    const s = S(), f = s.factions[0], p = f.firstPend && f.firstPend[0]; if (!p) return;
+    const fx = ST.Firsts.apply(s, f, p, opt); if (!fx) { ST.Audio.sfx('error'); return; }
+    f.firstPend.shift();
+    ST.Audio.sfx('fanfare');
+    const par = fsParams(s, p);
+    UI().vmReplace && UI().vmReplace(fsFrame(p.kind, T('fsR_' + p.kind + '_' + opt, par), `${I('check')} ${T('fs' + opt.toUpperCase() + '_' + p.kind)}`)
+      + `<div class="story-gain vm-gain"><b>${T('fsResult')}</b>${fxList(fx)}</div>`);
+    UI().refresh();
+  }
+
+  // ---------- Szenen der Kammer (0 = Vorstellung durch Dr. Varo) ----------
+  function chamberGain(s, c, st) {
+    const f = s.factions[0];
+    if (st === 1 && c.pick) return c.pick === 'sky' ? [['+', 'hwSkyStars', c.skyN || 0], ['+', 'hwSkyRing', H().SKY.pick]] : [['+', 'hwGrowth', Math.round(H().FX.growth * 100)]];
+    if (st === 2) return c.rp ? [['+', 'rpGain', c.rp]] : c.credits ? [['+', 'creditsGain', c.credits]] : [];
+    if (st === 3) return [c.target != null ? ['+', 'hwTarget', esc(s.planets[c.target].name)] : null, ['+', 'hwPlan', Math.round(H().FX.colony * 100)], ['=', f.inv && f.inv['ship:colony'] ? 'hwSpaceOk' : 'hwSpace', 0]].filter(Boolean);
+    return [];
+  }
+  function showChamber(st) {
+    const s = S(), f = s.factions[0], pl = s.planets[f.home], c = pl && pl.chamber; if (!c) return Promise.resolve();
+    const canPick = st === 1 && c.pick0;
+    let tail = '';
+    if (canPick) {
+      const fx = H().pickFx(s, 0);
+      tail = `<div class="pick-q">${I('next')} ${T('chPickQ')}</div><div class="event-opts two pick-opts">${['sky', 'seed'].map(k => `<button class="event-opt" data-action="chamber-pick" data-opt="${k}"><b>${T('chPick_' + k)}</b>${fxList(fx[k])}</button>`).join('')}</div>`;
+    } else {
+      const gain = chamberGain(s, c, st);
+      if (st === 1 && c.pick) tail += `<p class="sub pick-done">${I('check')} ${T('pickDone', { opt: T('chPick_' + c.pick) })}</p><p class="lead story-after">${T('chPickR_' + c.pick)}</p>`;
+      if (gain.length) tail += `<div class="story-gain"><b>${T('chrReward')}</b>${fxList(gain)}</div>`;
+      if (st === 0) tail += `<div class="why-box">${I('goal')}<div><b>${T('chIntroWhatT')}</b><p>${T('chIntroWhat')}</p></div></div>`;
+      tail += `<div class="arr-foot"><span>${st === 0 || st === 3 ? `<button class="btn" data-action="goto-planet" data-id="${pl.id}">${I('planets')} ${esc(pl.name)}</button>` : ''}</span><button class="btn primary" data-action="close-modal">${T('continue')}</button></div>`;
+    }
+    const target = c.target != null ? esc(s.planets[c.target].name) : '';
+    return UI().seqPromise(res => {
+      UI().openModal(`<div class="event-modal moment-modal story-modal chamber-modal">
+        <div class="event-stage">${scene('chamber', `data-kind="${st}" data-planet="${pl.id}"`)}<div class="disc-badge m-badge story-badge">${T('chBadge')}</div>
+          <div class="event-hero"><div class="grow"><div class="sub">${I('ruin')} ${T('chamberTitle')}${st ? ' · ' + T('chStageOf', { n: st }) : ''}</div><h2>${T('chT_' + st)}</h2></div></div></div>
+        ${varo(T(st === 3 && !target ? 'chV_3b' : 'chV_' + st, { planet: esc(pl.name), target }))}${tail}</div>`, 'event');
+      if (canPick) { const bd = document.querySelector('#modal-root .modal-backdrop'); if (bd) bd.removeAttribute('data-action'); }
+      UI().modalCleanup = res;
+      ST.Audio.jingle(st === 3 ? 'milestone' : 'discovery', true) || ST.Audio.sfx('research');
+    });
+  }
+  function pickChamber(opt) {
+    const s = S(), r = H().pickChamber(s, 0, opt); if (!r) return;
+    ST.Audio.sfx('fanfare');
+    const box = document.querySelector('#modal-root .chamber-modal'); if (!box) return;
+    const c = s.planets[s.factions[0].home].chamber;
+    const q = box.querySelector('.pick-q'), opts = box.querySelector('.pick-opts');
+    if (q) q.remove();
+    if (opts) opts.outerHTML = `<p class="sub pick-done">${I('check')} ${T('pickDone', { opt: T('chPick_' + opt) })}</p><p class="lead story-after">${T('chPickR_' + opt)}</p>
+      <div class="story-gain"><b>${T('chrReward')}</b>${fxList(chamberGain(s, c, 1))}</div>
+      <div class="arr-foot"><span></span><button class="btn primary" data-action="${s.factions[0].window != null && !s.factions[0].windowSeen ? 'window-show' : 'close-modal'}">${T('continue')}</button></div>`;
+    const bd = document.querySelector('#modal-root .modal-backdrop'); if (bd) bd.setAttribute('data-action', 'close-modal');
+    UI().refresh();
+  }
+  // Zu Beginn eines neuen Spiels (einmal)
+  function showIntro() {
+    const s = S(), f = s.factions[0];
+    if (!s.factions[0].sky || f.chamberIntro || s.turn > 1) return Promise.resolve();
+    f.chamberIntro = s.turn;
+    return showChamber(0);
+  }
+
+  // ---------- Fenster ins All ----------
+  // Ein Satz, der nur nennt, was zu diesem Zeitpunkt wirklich noch fehlt
+  function colonyNext(s, f) {
+    const miss = H().colonyMissing(s, f);
+    return miss.length ? T('colMiss' + miss.length, { list: miss.map(k => T('colMiss_' + k)).join(T('nsAnd')) }) : T('colReady');
+  }
+  function showWindow() {
+    const s = S(), f = s.factions[0]; if (f.window == null || f.windowSeen) return Promise.resolve();
+    f.windowSeen = s.turn;
+    const pl = s.planets[f.home], stat = (icon, label, v) => `<div class="col-stat">${I(icon)}<span class="sub">${label}</span><b>${v}</b></div>`;
+    const sky = H().skySet(s, 0), hs = s.systems[pl.systemId];
+    const names = s.systems.filter(x => x.id !== hs.id && f.explored.includes(x.id)).sort((a, b) => G.dist(a, hs) - G.dist(b, hs)).slice(0, 7).map(x => x.name);
+    return UI().seqPromise(res => {
+      UI().openModal(`<div class="event-modal moment-modal m-launch window-modal">
+        <div class="event-stage">${scene('window', `data-extra="${esc(names.join('|'))}" data-nofade="1"`).replace('height="240"', 'height="330"')}<div class="disc-badge m-badge">${T('winBadge')}</div>
+          <div class="event-hero"><div class="grow"><div class="sub">${I('sensors')} ${T('winKicker_' + (f.windowHow || 'sensors'))}</div><h2>${T('winTitle')}</h2></div></div></div>
+        ${varo(T('winVaro'))}<p class="lead">${T('winLead_' + (f.windowHow || 'sensors'))}</p>
+        <div class="col-stats">${stat('star', T('winKnown'), sky ? sky.size : 0)}${stat('check', T('winNamed'), f.explored.length)}${stat('next', T('winNew'), f.windowNew || 0)}${stat('sensors', T('winRange'), Math.round(G.sensorRange(s, 0)))}</div>
+        <div class="why-box">${I('goal')}<div><b>${T('liftNextT')}</b><p>${T('winNext')} ${colonyNext(s, f)}</p></div></div>
+        <div class="arr-foot"><span></span><button class="btn primary" data-action="close-modal">${T('arrOk')}</button></div></div>`, 'event moment m-launch');
+      UI().modalCleanup = res;
+      ST.Audio.jingle('window', true) || ST.Audio.sfx('fanfare');
+    });
+  }
+
+  // ---------- Aufbruch ins All ----------
+  function showLiftoff(planetId) {
+    const s = S(), f = s.factions[0], e = f.eraStats || {}, pl = s.planets[planetId] || s.planets[f.home];
+    const stat = (icon, label, v) => `<div class="col-stat">${I(icon)}<span class="sub">${label}</span><b>${v}</b></div>`;
+    const fl = s.fleets.find(x => x.owner === 0 && x.systemId === pl.systemId && x.dest == null && x.ships.colony > 0);
+    const c = s.planets[f.home].chamber, tgt = c && c.target != null && s.planets[c.target].owner == null ? s.planets[c.target] : null;
+    return UI().seqPromise(res => {
+      UI().openModal(`<div class="event-modal moment-modal m-launch liftoff-modal">
+        <div class="event-stage">${scene('liftoff', `data-planet="${pl.id}"`)}<div class="disc-badge m-badge">${T('liftBadge')}</div>
+          <div class="event-hero"><div class="grow"><div class="sub">${I('planets')} ${T('liftKicker')}</div><h2>${T('liftTitle')}</h2></div></div></div>
+        <p class="lead">${T('liftLead', { planet: esc(pl.name) })}</p>
+        <div class="col-stats">${stat('next', T('liftTurn'), e.turn || s.turn)}${stat('research', T('liftLevels'), e.levels || 0)}${stat('factory', T('liftBuildings'), e.buildings || 0)}${stat('fleet', T('liftShips'), e.ships || 0)}</div>
+        <div class="why-box">${I('goal')}<div><b>${T('liftNextT')}</b><p>${tgt ? T('liftNextTarget', { target: esc(tgt.name) }) : T('liftNext')}</p></div></div>
+        <div class="arr-foot"><span></span><span>${fl ? `<button class="btn" data-action="close-modal">${T('arrOk')}</button> <button class="btn primary" data-action="launch-fleet" data-id="${fl.id}">${I('fleet')} ${T('mLaunchGo')}</button>` : `<button class="btn primary" data-action="close-modal">${T('arrOk')}</button>`}</span></div></div>`, 'event moment m-launch');
+      UI().modalCleanup = res;
+      ST.Audio.jingle('milestone', true) || ST.Audio.sfx('fanfare');
+    });
+  }
+
+  // ---------- Begleitende Einführung: Menüpunkte nach und nach ----------
+  const guideOn = () => ST.Save.getPref('guide', true);
+  // Knopf -> wann er erscheint
+  const MENUS = [
+    { id: 'diplomacy', btn: '#btn-diplomacy', icon: 'diplomacy', when: (s, f) => f.contacts.length > 0 },
+    { id: 'empire', btn: '#btn-empire', icon: 'fleet', when: (s, f) => !!f.launched },
+    { id: 'overview', btn: '#btn-overview', icon: 'planets', when: (s, f) => s.planets.filter(p => p.owner === 0).length >= 2 },
+    { id: 'chronicle', btn: '#btn-chronicle', icon: 'ruin', when: (s, f) => !!(s.story && (s.story.briefed || s.story.chapters.length)) },
+    { id: 'comm', btn: '#btn-messages', icon: 'mail', when: (s, f) => s.turn >= 2 },
+    { id: 'ships', btn: '#btn-ships', icon: 'shipyard', when: (s, f) => s.planets.some(p => p.owner === 0 && ST.Game.bl(p, 'shipyard')) },
+    { id: 'stats', btn: '#btn-stats', icon: 'stats', when: (s, f) => s.turn >= 10 },
+  ];
+  const menuOpen = (s, id) => !guideOn() || !s.guide || !!s.guide.menus[id];
+  // Nach jedem Neuzeichnen der Leiste: noch nicht eingeführte Knöpfe ausblenden
+  function applyMenus(s) {
+    if (!s) return;
+    if (!s.guide) s.guide = { menus: {}, pend: [] };
+    const f = s.factions[0];
+    for (const m of MENUS) {
+      if (!s.guide.menus[m.id] && m.when(s, f)) { s.guide.menus[m.id] = s.turn; if (s.turn > 1) s.guide.pend.push({ kind: 'menu', id: m.id }); }
+      const b = document.querySelector(m.btn); if (!b) continue;
+      b.classList.toggle('guide-hidden', !menuOpen(s, m.id));
+      // Neu dazugekommen (nicht schon beim Start da): leuchtet, bis er zum ersten Mal angeklickt wird
+      b.classList.toggle('guide-new', guideOn() && s.guide.menus[m.id] > 1 && !(s.guide.seen && s.guide.seen[m.id]));
+    }
+  }
+  function markSeen(s, btn) {
+    const m = s && s.guide && MENUS.find(q => btn.matches(q.btn)); if (!m) return;
+    (s.guide.seen = s.guide.seen || {})[m.id] = s.turn; btn.classList.remove('guide-new');
+  }
+  // Ein Einführungs-Kärtchen: Symbol, Name, zwei Sätze, ein Knopf
+  // Zeiger auf den neuen Knopf oben: leuchtender Ring um den Knopf und ein hüpfender Pfeil, über dem Fenster
+  function pointAt(btn) {
+    unpoint();
+    if (!btn || btn.classList.contains('guide-hidden')) return;
+    const r = btn.getBoundingClientRect(); if (!r.width) return;
+    const el = document.createElement('div'); el.id = 'guide-pointer';
+    el.style.left = (r.left - 4) + 'px'; el.style.top = (r.top - 4) + 'px'; el.style.width = (r.width + 8) + 'px'; el.style.height = (r.height + 8) + 'px';
+    el.innerHTML = `<i class="gp-ring"></i><span class="gp-arrow">${I('up')}<b>${T('guideHere')}</b></span>`;
+    document.body.appendChild(el);
+  }
+  function unpoint() { const o = document.getElementById('guide-pointer'); if (o) o.remove(); }
+  // Lichtpunkt fliegt vom Knopf im Fenster zum Knopf oben
+  function flyTo(fromEl, btn) {
+    return new Promise(done => {
+      if (!fromEl || !btn) return done();
+      const a = fromEl.getBoundingClientRect(), b = btn.getBoundingClientRect();
+      const o = document.createElement('div'); o.className = 'guide-fly';
+      o.style.left = (a.left + a.width / 2) + 'px'; o.style.top = (a.top + a.height / 2) + 'px';
+      document.body.appendChild(o);
+      requestAnimationFrame(() => requestAnimationFrame(() => { o.style.transform = `translate(${b.left + b.width / 2 - a.left - a.width / 2}px, ${b.top + b.height / 2 - a.top - a.height / 2}px) scale(0.6)`; }));
+      setTimeout(() => { o.remove(); done(); }, 700);
+    });
+  }
+  function introCard(icon, kicker, title, text, go, sceneHtml, pointBtn) {
+    return UI().seqPromise(res => {
+      UI().openModal(`<div class="event-modal guide-modal">
+        ${sceneHtml ? `<div class="guide-scene">${sceneHtml}</div>` : ''}
+        <div class="guide-head"><span class="guide-ico">${I(icon)}</span><div class="grow"><div class="sub">${kicker}</div><h2>${title}</h2></div></div>
+        <p class="lead">${text}</p>
+        <p class="sub guide-off">${I('info')} ${T('guideOffHint')}</p>
+        <div class="arr-foot"><span></span><span>${go ? `<button class="btn" data-action="close-modal">${T('arrOk')}</button> ${go}` : `<button class="btn primary" data-action="close-modal">${T('arrOk')}</button>`}</span></div></div>`, 'event guide');
+      UI().modalCleanup = () => { unpoint(); res(); };
+      const card = document.querySelector('#modal-root .guide-modal');
+      if (pointBtn) setTimeout(() => { if (card && card.isConnected) pointAt(pointBtn); }, 350);
+      ST.Audio.sfx('discovery');
+    });
+  }
+  // Nach dem Zug: neue Menüpunkte und Bauwerke vorstellen (höchstens drei Kärtchen, der Rest als kurze Meldung)
+  async function showIntros(s, msgs) {
+    if (!s.guide) applyMenus(s);
+    const list = s.guide.pend.splice(0);
+    for (const m of msgs) if (m.key === 'msgNewBuilding' && m.newBuilding) list.push({ kind: 'building', id: m.newBuilding, why: m.params.why, fill: m.params.fill });
+    if (!list.length) return;
+    if (!guideOn()) { for (const x of list.filter(x => x.kind === 'building')) UI().toast(T('newBuildingToast', { b: T('b_' + x.id) }), 'good', x.id); return; }
+    let shown = 0;
+    for (const x of list) {
+      if (shown >= 3) { UI().toast(x.kind === 'menu' ? T('guideMenuToast', { m: T('gm_' + x.id) }) : T('newBuildingToast', { b: T('b_' + x.id) }), 'good', 'info'); continue; }
+      shown++;
+      if (x.kind === 'menu') {
+        const m = MENUS.find(q => q.id === x.id);
+        await introCard(m.icon, T('guideKicker'), T('gm_' + x.id), T('gmText_' + x.id), `<button class="btn primary" data-action="guide-open" data-id="${x.id}">${I(m.icon)} ${T('guideOpen')}</button>`, null, document.querySelector(m.btn));
+      } else {
+        const home = s.planets[s.factions[0].home];
+        const sc = `<canvas class="scene" width="120" height="120" data-scene="${x.id}" data-ptype="${home ? home.type : 'terran'}"></canvas>`;
+        await introCard(x.id, T('guideBKicker'), T('b_' + x.id), T('gbWhy_' + x.why, { p: x.fill || 0 }) + ' ' + T('gbText_' + x.id + (x.id === 'depot' && x.fill >= 85 ? '_full' : '')), home && home.owner === 0 ? `<button class="btn primary" data-action="guide-build" data-id="${home.id}">${I('factory')} ${T('guideToBuild')}</button>` : '', sc);
+      }
+    }
+  }
+  // Aus dem Kärtchen öffnen: erst fliegt ein Lichtpunkt nach oben zum Knopf, dann öffnet er sich.
+  // Das Leuchten oben bleibt, bis der Spieler den Knopf selbst anklickt.
+  async function openMenu(id, fromEl) {
+    const m = MENUS.find(q => q.id === id); const b = m && document.querySelector(m.btn);
+    unpoint();
+    await flyTo(fromEl, b);
+    UI().closeModal();
+    if (b) { b.classList.add('guide-pop'); setTimeout(() => b.classList.remove('guide-pop'), 900); b.click(); }
+  }
+
+  // Bauliste: gesperrte Bauwerke stehen nur im Forschungsbaum; hier nur ein Hinweis, wie viele noch kommen
+  // Bauliste: Gesperrtes ausblenden (Bauwerke, Projekte, Schiffe). Schiffe, denen nur die Werftstufe fehlt, bleiben sichtbar.
+  function shown(s, pl, b, kind) {
+    if (!guideOn()) return true;
+    const f = s.factions[pl.owner];
+    if (kind === 'project') { const o = G.projectOption(s, pl, b); return o.reqOk || o.queued || !!(pl.done && pl.done[b] != null); }
+    if (kind === 'ship') { const d = D.SHIPS[b]; return (G.reqMet(f, d.req) && G.invented(f, 'ship', b)) || pl.queue.some(q => q.kind === 'ship' && q.id === b) || s.fleets.some(fl => fl.owner === pl.owner && fl.ships[b] > 0); }
+    const o = G.buildingOption(s, pl, b);
+    return o.reqOk || G.bl(pl, b) > 0 || pl.queue.some(q => q.kind === 'building' && q.id === b);
+  }
+  const buildFilter = (s, pl, b, kind) => shown(s, pl, b, kind);
+  function lockedLine(s, pl, list, kind) {
+    if (!guideOn()) return '';
+    const hidden = list.filter(b => !shown(s, pl, b, kind)).length;
+    const tag = kind === 'ship' ? 'div' : 'li';
+    return hidden ? `<${tag} class="b-more${kind === 'ship' ? ' b-more-grid' : ''}"><span class="b-more-ico">${I('lock')}</span><span class="grow sub">${T(kind === 'ship' ? 'bMoreShip' : kind === 'project' ? 'bMoreProj' : 'bMore', { n: hidden })}</span><button class="btn small fixed" data-action="open-research">${I('research')} ${T('btnResearch')}</button></${tag}>` : '';
+  }
+
+  ST.HomeUI = { colonyNext, showFirsts, pickFirst, raidCard, showRaidWarn, showCouncil, focusHome, tasksCard, taskToasts, showWindow, chamberCard, showChamber, pickChamber, showIntro, showLiftoff, applyMenus, markSeen, showIntros, openMenu, buildFilter, lockedLine, guideOn, MENUS };
+})();

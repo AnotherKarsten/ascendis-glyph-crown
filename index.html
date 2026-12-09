@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ascendis: Glyph Crown</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- Titelbildschirm -->
+  <div id="title" class="screen"></div>
+
+  <!-- Spielansicht -->
+  <div id="game">
+    <header id="topbar">
+      <div class="brand">ASCENDIS</div>
+      <div id="res-bar"></div>
+      <div id="rank-box" data-action="open-goals"></div>
+      <nav class="top-btns">
+        <button class="tbtn" id="btn-overview" data-action="top" data-icon="planets"><span data-t="btnPlanets"></span></button>
+        <button class="tbtn" id="btn-empire" data-action="top" data-icon="fleet"><span data-t="btnEmpire"></span></button>
+        <button class="tbtn" id="btn-research" data-action="top" data-icon="research"><span data-t="btnResearch"></span></button>
+        <button class="tbtn" id="btn-ships" data-action="top" data-icon="shipyard"><span data-t="btnShips"></span></button>
+        <button class="tbtn" id="btn-diplomacy" data-action="top" data-icon="diplomacy"><span data-t="btnDiplomacy"></span></button>
+        <button class="tbtn badge" id="btn-messages" data-action="top" data-icon="mail"><span data-t="btnComm"></span></button>
+        <button class="tbtn" id="btn-chronicle" data-action="top" data-icon="ruin"><span data-t="btnChronicle"></span></button>
+        <button class="tbtn" id="btn-stats" data-action="top" data-icon="stats"><span data-t="btnStats"></span></button>
+        <button class="tbtn" id="btn-menu" data-action="top" data-icon="menu"><span data-t="btnMenu"></span></button>
+      </nav>
+    </header>
+    <main id="main">
+      <canvas id="map"></canvas>
+      <aside id="side"></aside>
+      <div id="end-turn-box">
+        <span id="idle-hint"></span>
+        <button id="btn-end-turn" class="btn primary end-turn" data-action="top" data-icon="next"><span data-t="btnEndTurn"></span></button>
+      </div>
+      <div id="turn-overlay"></div>
+    </main>
+  </div>
+
+  <div id="modal-root"></div>
+  <div id="toasts"></div>
+
+  <!-- Reihenfolge wichtig: einfache Skripte, damit das Spiel per Doppelklick (file://) läuft -->
+  <script src="js/data.js"></script>
+  <script src="js/i18n.js"></script>
+  <script src="js/icons.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/homeworld.js"></script>
+  <script src="js/story.js"></script>
+  <script src="js/ithran.js"></script>
+  <script src="js/combat.js"></script>
+  <script src="js/ai.js"></script>
+  <script src="js/turn.js"></script>
+  <script src="js/intel.js"></script>
+  <script src="js/events.js"></script>
+  <script src="js/firsts.js"></script>
+  <script src="js/path.js"></script>
+  <script src="js/progress.js"></script>
+  <script src="js/attention.js"></script>
+  <script src="js/save.js"></script>
+  <script src="js/planetgfx.js"></script>
+  <script src="js/titlescene.js"></script>
+  <script src="js/shipgfx.js"></script>
+  <script src="js/ship3d.js"></script>
+  <script src="js/scenes.js"></script>
+  <script src="js/eventscenes.js"></script>
+  <script src="js/planetview.js"></script>
+  <script src="js/portraits.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/homeui.js"></script>
+  <script src="js/combatui.js"></script>
+  <script src="js/tutorial.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
