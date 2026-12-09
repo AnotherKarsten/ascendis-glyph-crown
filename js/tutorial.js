@@ -185,6 +185,7 @@
   // Wird nach jeder Aktualisierung der Oberfläche aufgerufen
   function update() {
     const s = state(); if (!s) return;
+    if (s.prolog && !s.prolog.done) return;
     const st = cur();
     if (st) { if (st.done && st.done(s)) { next(); return; } if (!TU.el || TU.el.dataset.hint) render(); else highlight(st.hl); renderPath(s); return; }
     const forced = s.tutorial && s.tutorial.forced;
@@ -204,7 +205,7 @@
       <canvas class="tut-portrait" width="88" height="104"></canvas>
       <div class="tut-body">
         <div class="tut-head"><b>${T('advisorName')}</b><span class="sub">${T('tutStep', { a: idx + 1, b: STEPS.length })}</span></div>
-        <div class="tut-text">${T('tut_' + st.id)}</div>
+        <div class="tut-text">${T('tut_' + st.id + (st.id === 'welcome' && s.prolog && s.prolog.done && !s.prolog.skipped ? 'P' : ''))}</div>
         <div class="tut-actions">
           ${st.manual ? `<button class="btn primary small" data-tut="next">${T('tutNext')}</button>` : `<span class="tut-wait">${ST.icon('goal')} ${T('tutWaiting')}</span>`}
           <span class="grow"></span>

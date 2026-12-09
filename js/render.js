@@ -341,11 +341,15 @@
     const sysOrder = state.systems.filter(q => !R.lens[q.id]).concat(state.systems.filter(q => R.lens[q.id]));
     // Heimatwelt-Epoche: Sterne jenseits des bekannten Himmels bleiben dunkel
     const sky = ST.Home ? ST.Home.skySet(state, 0) : null, blindSky = ST.Home && !ST.Home.windowOpen(state.factions[0]);
+    // Prolog: das Heimatsystem ist stark vergrößert, die übrigen Sterne bleiben verborgen, bis es wieder klein wird
+    const pro = R.pro;
     for (const sys of sysOrder) {
       if (sky && !sky.has(sys.id)) continue;
+      if (pro && sys.id !== pro.sys && pro.k > 1.25) continue;
       const p = toScreen(sys.x, sys.y);
-      if (p.x < -200 || p.y < -200 || p.x > R.w + 200 || p.y > R.h + 200) continue;
-      const lens = lensOf(sys.id), sz = baseSz * lens;
+      const pk = pro && sys.id === pro.sys ? pro.k : 1;
+      if (p.x < -200 * pk || p.y < -200 * pk || p.x > R.w + 200 * pk || p.y > R.h + 200 * pk) continue;
+      const lens = lensOf(sys.id), sz = baseSz * lens * pk;
       const star = D.STAR_TYPES.find(s => s.id === sys.star);
       const known = explored.has(sys.id);
       const planets = G.visiblePlanets(state, 0, sys);
@@ -420,7 +424,7 @@
             }
           }
           // Eigener Planet ohne Bauauftrag: pulsierender Ring und Name
-          if (pl.owner === 0 && !pl.queue.length) {
+          if (pl.owner === 0 && !pl.queue.length && !pro) {
             const pulse = 0.5 + 0.5 * Math.sin(t * 4 + pl.id);
             ctx.save();
             ctx.strokeStyle = `rgba(240,180,41,${0.55 + pulse * 0.45})`; ctx.lineWidth = 2;
@@ -430,12 +434,13 @@
             idle.push({ pl, px, py, pr });
           }
         });
+        if (pro && sys.id === pro.sys && ST.Prolog) { try { ST.Prolog.draw(ctx, state, p, sz, t, planets); } catch (e) { if (!R.proErr) { R.proErr = 1; console.error(e); } } }
       }
       // Auswahl / Hover: Eckklammern
       const isSel = R.sel && R.sel.type === 'system' && R.sel.id === sys.id;
       const isHov = R.hover && ((R.hover.type === 'system' && R.hover.id === sys.id) || ((R.hover.type === 'idle' || R.hover.type === 'planet') && state.planets[R.hover.id].systemId === sys.id));
       if (isSel || isHov) brackets(ctx, p.x, p.y, (known ? outer : 18 * sz) + 10, isSel ? 'rgba(255,255,255,0.9)' : 'rgba(255,255,255,0.4)', isSel ? t : 0);
-      if (known && z > 0.42) {
+      if (known && z > 0.42 && !pro) {
         const ownerIds = [...new Set(planets.filter(q => q.owner != null).map(q => q.owner))];
         const col = ownerIds.length ? state.factions[ownerIds[0]].color : null;
         label(ctx, p.x, p.y + outer + 10 + (lens > 1.3 ? 8 * sz : 0), sys.name, col ? shade(col, 0.35) : '#c9d3e6', 'center', !!col);
@@ -462,6 +467,7 @@
       (groups[k] = groups[k] || []).push(fl);
     }
     R.fleetPos = [];
+    if (pro) for (const k in groups) delete groups[k];
     for (const k in groups) {
       const list = groups[k];
       list.forEach((fl, i) => {

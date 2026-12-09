@@ -92,6 +92,7 @@
           </div>
           <div class="setup-foot">
             <label class="switch" ${UI.tip(T('tipHiddenPlanets'))}><input type="checkbox" id="ng-hidden" ${pref('hidden', false) ? 'checked' : ''}><i></i>${T('hiddenPlanets')}</label>
+            <label class="switch"><input type="checkbox" id="ng-prolog" ${pref('withProlog', true) ? 'checked' : ''}><i></i>${T('tmProlog')}</label>
             <label class="switch"><input type="checkbox" id="ng-tutorial" ${pref('withTutorial', true) ? 'checked' : ''}><i></i>${T('tmTutorial')}</label>
             <button class="btn primary big launch" data-action="new-game">${I('next')} ${T('startGame')}</button>
           </div>
@@ -181,6 +182,8 @@
     UI.refresh();
     paintShipIcons(document);
     if (state.over) UI.showGameOver();
+    // Ein Spielstand mitten im Prolog: Prolog von vorn
+    if (state.prolog && !state.prolog.done && ST.Prolog) M.prologRun = ST.Prolog.run(state);
   }
 
   async function newGameFromForm() {
@@ -194,11 +197,14 @@
       size: $('#ng-size').value, aiCount: +$('#ng-ai').value, difficulty: $('#ng-diff').value,
       turnLimit: +$('#ng-limit').value, playerName: name, playerColor: color, strategy: $('#ng-strat').value || null, goal: $('#ng-goal').value, hidden: $('#ng-hidden').checked, randomTraits: $('#ng-traits').value === 'random',
     });
-    const tut = $('#ng-tutorial').checked;
-    ST.Save.setPref('withTutorial', tut);
+    const tut = $('#ng-tutorial').checked, pro = !!($('#ng-prolog') && $('#ng-prolog').checked);
+    ST.Save.setPref('withTutorial', tut); ST.Save.setPref('withProlog', pro);
     if (tut) state.tutorial = { active: true, step: 0 };
+    // Prolog: Nachtpatrouille im eigenen System, danach die Krönung (erzählt, wer der Spieler ist)
+    if (pro && ST.Prolog) state.prolog = { done: false };
     ST.Save.autosave(state);
     startGame(state);
+    if (M.prologRun) { await M.prologRun; M.prologRun = null; }
     if (ST.HomeUI) await ST.HomeUI.showIntro();
     if (tut) ST.Tutorial.start(state);
   }
@@ -879,6 +885,7 @@
 
     window.addEventListener('keydown', e => {
       if (!M.state || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+      if (document.body.classList.contains('prolog')) return;
       const peek = $('#modal-root').classList.contains('peek');
       const open = $('#modal-root').classList.contains('open') && !peek;
       if (UI.evSkip && (e.key === 'Escape' || e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); UI.evSkip(); return; }
@@ -1052,7 +1059,7 @@
       if (!c.dataset.w) { c.dataset.w = c.width; c.dataset.h = c.height; c.style.width = c.width + 'px'; c.style.height = c.height + 'px'; c.width *= dpr; c.height *= dpr; }
       const ctx = c.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       if (c.dataset.bare) ctx.clearRect(0, 0, +c.dataset.w, +c.dataset.h);
-      ST.Portraits.draw(ctx, +c.dataset.w, +c.dataset.h, c.dataset.species || 'human', c.dataset.color || '#4da3ff', t, { advisor: !!c.dataset.advisor, varo: !!c.dataset.varo, bare: !!c.dataset.bare, seed: c.dataset.seed != null ? +c.dataset.seed : null, talk: c.dataset.talk === '1' || (c.dataset.talk === 'news' && UI.newsTalking) });
+      ST.Portraits.draw(ctx, +c.dataset.w, +c.dataset.h, c.dataset.species || 'human', c.dataset.color || '#4da3ff', t, { advisor: !!c.dataset.advisor, varo: !!c.dataset.varo, elder: !!c.dataset.elder, bare: !!c.dataset.bare, seed: c.dataset.seed != null ? +c.dataset.seed : null, talk: c.dataset.talk === '1' || (c.dataset.talk === 'news' && UI.newsTalking) });
     }
   }
 

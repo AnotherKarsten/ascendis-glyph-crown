@@ -68,10 +68,10 @@
 
   // ---------- Bausteine der Ithraner ----------
   // Eine kantige Glyphe (jede Saat sieht anders aus)
-  function glyph(ctx, x, y, s, a, seed) {
+  function glyph(ctx, x, y, s, a, seed, col) {
     if (a <= 0) return;
     const r = rnd(seed * 31 + 7);
-    ctx.save(); ctx.translate(x, y); ctx.strokeStyle = `rgba(220,190,255,${a})`; ctx.lineWidth = Math.max(1, s * 0.22); ctx.lineCap = 'round';
+    ctx.save(); ctx.translate(x, y); ctx.strokeStyle = `rgba(${col || '220,190,255'},${a})`; ctx.lineWidth = Math.max(1, s * 0.22); ctx.lineCap = 'round';
     ctx.beginPath(); ctx.arc(0, 0, s, r() * TAU, r() * TAU + 3.5); ctx.stroke();
     for (let i = 0; i < 3; i++) { const a0 = r() * TAU, a1 = a0 + 1 + r() * 2; ctx.beginPath(); ctx.moveTo(Math.cos(a0) * s * r(), Math.sin(a0) * s * r()); ctx.lineTo(Math.cos(a1) * s, Math.sin(a1) * s); ctx.stroke(); }
     ctx.restore();
@@ -2118,6 +2118,174 @@
     // Ehrenrunde der beiden Jäger
     for (const sx of [-1, 1]) { const a = t * 1.3 + (sx > 0 ? Math.PI : 0); ship(ctx, x + Math.cos(a) * 46, y + 30 + Math.sin(a) * 14, 1.1, o.color || '#9fd0ff', -Math.PI / 2 + Math.cos(a) * 0.4, 'fighter', 0.8); }
     if (age < 0.5) { ctx.fillStyle = `rgba(255,240,220,${0.6 * (1 - age / 0.5)})`; ctx.fillRect(0, 0, W, H); }
+  };
+  // ---------- Prolog ----------
+  // Eröffnung: Nachtseite der Heimatwelt mit Stadtlichtern, zwei Jäger steigen aus der Hauptstadt auf
+  DRAW.prolog = (ctx, W, H, t, pl, o) => {
+    const age = o.age == null ? 9 : o.age, col = o.color || '#9fd0ff';
+    space(ctx, W, H, t, 2626, ['70,110,200', '50,40,110', '30,60,120']);
+    // Mond oben links
+    glow(ctx, W * 0.13, H * 0.2, 46, '200,215,255', 0.25);
+    const mg = ctx.createRadialGradient(W * 0.13 - 6, H * 0.2 - 6, 2, W * 0.13, H * 0.2, 16); mg.addColorStop(0, '#e8ecf6'); mg.addColorStop(1, '#5a6278');
+    ctx.fillStyle = mg; ctx.beginPath(); ctx.arc(W * 0.13, H * 0.2, 16, 0, TAU); ctx.fill();
+    // Planet, nur die Nachtseite
+    const px = W * 0.5, py = H * 2.15, pr = H * 1.5;
+    glow(ctx, px, py, pr * 1.12, '90,150,255', 0.35);
+    planet(ctx, px, py, pr, pl, t * 0.15);
+    ctx.save(); ctx.beginPath(); ctx.arc(px, py, pr, 0, TAU); ctx.clip();
+    const ng = ctx.createLinearGradient(W * 0.9, 0, W * 0.1, 0); ng.addColorStop(0, 'rgba(2,4,12,0.55)'); ng.addColorStop(0.35, 'rgba(2,4,12,0.9)'); ng.addColorStop(1, 'rgba(2,4,12,0.96)');
+    ctx.fillStyle = ng; ctx.fillRect(0, 0, W, H);
+    // Stadtlichter: Haufen um die Hauptstadt, verstreute Siedlungen
+    const r = rnd(808), cap = { x: W * 0.42, y: H * 0.9 };
+    for (let i = 0; i < 240; i++) {
+      const near = i < 120, a = r() * TAU, d = near ? Math.pow(r(), 1.6) * W * 0.09 : r() * W * 0.5;
+      const x = (near ? cap.x : W * (0.08 + r() * 0.84)) + Math.cos(a) * d * (near ? 1.4 : 0.25), y = (near ? cap.y : H * (0.8 + r() * 0.2)) + Math.sin(a) * d * 0.22;
+      const tw = 0.55 + 0.45 * Math.sin(t * (1 + r() * 2) + i);
+      ctx.fillStyle = `rgba(255,${200 + Math.floor(r() * 40)},${120 + Math.floor(r() * 60)},${(near ? 0.85 : 0.45) * tw})`;
+      ctx.fillRect(x, y, near ? 1.6 : 1.1, near ? 1.6 : 1.1);
+    }
+    glow(ctx, cap.x, cap.y, 60, '255,200,130', 0.35);
+    ctx.restore();
+    // Rand der Atmosphäre
+    ctx.strokeStyle = 'rgba(120,180,255,0.55)'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(px, py, pr + 1, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+    // Leuchtfeuer der Hauptstadt
+    const bk = 0.5 + 0.5 * Math.sin(t * 3);
+    ctx.fillStyle = `rgba(255,120,90,${0.4 + 0.6 * bk})`; ctx.fillRect(cap.x - 1, cap.y - 18, 2, 18); glow(ctx, cap.x, cap.y - 18, 10, '255,120,90', 0.8 * bk);
+    // Zwei Jäger steigen auf: Kurve aus der Stadt nach oben rechts, dann Formationsflug
+    const k = clamp((age - 0.6) / 3.6), e = 1 - Math.pow(1 - k, 2.2);
+    const path = (f, dx) => ({ x: cap.x + dx + f * W * 0.36 + Math.sin(f * 2.4) * 20, y: cap.y - 10 - f * H * 0.62 + Math.sin(t * 1.4 + dx) * 2 * f });
+    for (const [dx, lag] of [[0, 0], [-26, 0.06]]) {
+      const f = Math.max(0, e - lag); if (f <= 0) continue;
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      for (let i = 1; i < 22; i++) { const q = path(Math.max(0, f - i * 0.018), dx); glow(ctx, q.x, q.y, 3 + i * 0.6, '255,190,120', 0.2 * (1 - i / 22)); }
+      ctx.restore();
+      const p = path(f, dx), p2 = path(Math.min(1, f + 0.01), dx);
+      ship(ctx, p.x, p.y, 1.9, col, Math.atan2(p2.y - p.y, p2.x - p.x) || -1.2, 'fighter', 1);
+    }
+    if (age < 0.6) { ctx.fillStyle = `rgba(0,0,0,${1 - age / 0.6})`; ctx.fillRect(0, 0, W, H); }
+  };
+  // Krone: goldener Reif mit Zacken, violetten Steinen und eingeritzten Zeichen
+  function crownShape(ctx, x, y, s, lit, t) {
+    if (lit > 0) glow(ctx, x, y - s * 0.3, s * (2.4 + lit * 1.6), lit > 0.5 ? '255,210,120' : '200,160,255', 0.35 * lit + 0.08);
+    const g = ctx.createLinearGradient(x - s, 0, x + s, 0); g.addColorStop(0, '#6a4a18'); g.addColorStop(0.35, '#e8c86a'); g.addColorStop(0.55, '#fff0b8'); g.addColorStop(1, '#7a5a20');
+    ctx.fillStyle = g; ctx.strokeStyle = '#3a2808'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x - s, y);
+    for (let i = 0; i <= 5; i++) { const xx = x - s + i * s * 0.4; ctx.lineTo(xx, y - s * (i % 2 ? 0.55 : 0.95)); if (i < 5) ctx.lineTo(xx + s * 0.2, y - s * 0.45); }
+    ctx.lineTo(x + s, y); ctx.quadraticCurveTo(x, y + s * 0.22, x - s, y); ctx.closePath(); ctx.fill(); ctx.stroke();
+    // Band mit Zeichen
+    ctx.strokeStyle = `rgba(${lit > 0.2 ? '230,200,255' : '90,60,20'},${0.5 + 0.5 * lit})`; ctx.lineWidth = 1;
+    const r = rnd(1717); ctx.beginPath();
+    for (let i = 0; i < 9; i++) { const xx = x - s * 0.85 + i * s * 0.21, yy = y - s * 0.16; ctx.moveTo(xx, yy - s * 0.08 * r()); ctx.lineTo(xx + s * 0.08, yy + s * 0.06 * r()); }
+    ctx.stroke();
+    // Steine
+    for (let i = 0; i < 3; i++) { const xx = x - s * 0.6 + i * s * 0.6, yy = y - s * (i === 1 ? 0.62 : 0.42), a = 0.4 + 0.6 * lit * (0.7 + 0.3 * Math.sin(t * 3 + i));
+      glow(ctx, xx, yy, s * 0.35, '190,140,255', 0.6 * a); ctx.fillStyle = `rgba(${Math.round(150 + 90 * a)},${Math.round(100 + 90 * a)},255,1)`; ctx.beginPath(); ctx.arc(xx, yy, s * 0.1, 0, TAU); ctx.fill(); }
+  }
+  // Kniende oder stehende Gestalt: k = 0 steht, 1 kniet mit gesenktem Kopf
+  const kneeler = (ctx, x, base, h, col, k, dir) => {
+    const hh = h * (1 - 0.32 * k);
+    ctx.save(); ctx.translate(x, base); ctx.fillStyle = col;
+    ctx.beginPath(); ctx.moveTo(-hh * 0.16, 0); ctx.quadraticCurveTo(-hh * 0.2, -hh * 0.55, -hh * 0.08, -hh * 0.74); ctx.lineTo(hh * 0.08, -hh * 0.74); ctx.quadraticCurveTo(hh * 0.2, -hh * 0.55, hh * 0.16, 0); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.arc((dir || 1) * hh * 0.09 * k, -hh * (0.88 - 0.1 * k), hh * 0.11, 0, TAU); ctx.fill();
+    if (k > 0.3) { ctx.beginPath(); ctx.ellipse((dir || 1) * hh * 0.14, -1, hh * 0.18 * k, hh * 0.05, 0, 0, TAU); ctx.fill(); }
+    ctx.restore();
+  };
+  // Prolog-Bühne: 0–2 Sterbezimmer im Palast, 3 Treppe unter den Ratssaal, 4–11 Halle mit Tor, Sockel und Krone
+  // 4 Varo zeigt die Fassung, 5 Solen übergibt die Krone, 6 Kade drängt, 7 Krone in der Fassung leuchtet, 8 aufsetzen: Zeichen golden, alle knien, 9–11 alle knien
+  DRAW.crown = (ctx, W, H, t, pl, o) => {
+    const st = +o.kind || 0, age = o.age == null ? 9 : o.age, rgb = '190,150,255', gold = '255,206,110';
+    const g0 = ctx.createLinearGradient(0, 0, 0, H); g0.addColorStop(0, '#0a0716'); g0.addColorStop(1, '#030207'); ctx.fillStyle = g0; ctx.fillRect(0, 0, W, H);
+    if (st <= 2) {
+      // Schlafzimmer: Fenster mit Nachthimmel und Stadtlichtern, Lampe, Bett, du an der Bettkante
+      const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#120e12'); g.addColorStop(1, '#070508'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      const wx = W * 0.62, wy = H * 0.1, ww = W * 0.26, wh = H * 0.5;
+      const sk = ctx.createLinearGradient(0, wy, 0, wy + wh); sk.addColorStop(0, st === 2 ? '#1a2440' : '#060a1a'); sk.addColorStop(1, st === 2 ? '#4a3a4a' : '#141a30');
+      ctx.fillStyle = sk; ctx.fillRect(wx, wy, ww, wh);
+      const r = rnd(61); for (let i = 0; i < 40; i++) { ctx.fillStyle = `rgba(255,255,255,${0.3 + 0.5 * r()})`; ctx.fillRect(wx + r() * ww, wy + r() * wh * 0.6, 1.2, 1.2); }
+      for (let i = 0; i < 50; i++) { ctx.fillStyle = `rgba(255,210,140,${0.4 + 0.4 * Math.sin(t + i)})`; ctx.fillRect(wx + r() * ww, wy + wh * (0.8 + r() * 0.18), 1.4, 1.4); }
+      ctx.strokeStyle = '#2a2026'; ctx.lineWidth = 6; ctx.strokeRect(wx, wy, ww, wh); ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(wx + ww / 2, wy); ctx.lineTo(wx + ww / 2, wy + wh); ctx.moveTo(wx, wy + wh * 0.45); ctx.lineTo(wx + ww, wy + wh * 0.45); ctx.stroke();
+      // Vorhänge
+      ctx.fillStyle = '#3a1820'; ctx.fillRect(wx - 26, wy - 8, 24, wh + 30); ctx.fillRect(wx + ww + 2, wy - 8, 24, wh + 30);
+      // Lampe: erlischt langsam in 2
+      const lamp = st === 2 ? Math.max(0.15, 1 - age / 4) : 0.9 + 0.1 * Math.sin(t * 7);
+      const lx = W * 0.16, ly = H * 0.5;
+      glow(ctx, lx, ly, W * 0.4, '255,190,120', 0.35 * lamp);
+      ctx.fillStyle = '#2a2018'; ctx.fillRect(lx - 4, ly, 8, H * 0.22); ctx.fillStyle = `rgba(255,215,160,${0.6 + 0.4 * lamp})`; ctx.beginPath(); ctx.moveTo(lx - 18, ly); ctx.lineTo(lx + 18, ly); ctx.lineTo(lx + 11, ly - 22); ctx.lineTo(lx - 11, ly - 22); ctx.fill();
+      // Bett mit Kopfteil, Decke, Kissen, Gestalt
+      const bx = W * 0.24, by = H * 0.62, bw = W * 0.42, bh = H * 0.14;
+      ctx.fillStyle = '#2e2018'; ctx.fillRect(bx - 10, by - H * 0.22, 14, H * 0.36);
+      ctx.fillStyle = '#3a2a20'; ctx.fillRect(bx, by + bh, bw, H * 0.12);
+      const sh = ctx.createLinearGradient(0, by - 10, 0, by + bh); sh.addColorStop(0, `rgba(230,220,205,${0.55 + 0.35 * lamp})`); sh.addColorStop(1, 'rgba(120,110,100,0.9)');
+      ctx.fillStyle = sh; ctx.beginPath(); ctx.moveTo(bx, by + bh); ctx.lineTo(bx, by + 4); ctx.quadraticCurveTo(bx + bw * 0.35, by - 18, bx + bw * 0.6, by - 6); ctx.quadraticCurveTo(bx + bw * 0.85, by + 2, bx + bw, by + 10); ctx.lineTo(bx + bw, by + bh); ctx.fill();
+      ctx.fillStyle = `rgba(240,232,220,${0.6 + 0.3 * lamp})`; ctx.beginPath(); ctx.ellipse(bx + 30, by - 4, 30, 12, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#d8c0a0'; ctx.beginPath(); ctx.arc(bx + 34, by - 14, 11, 0, TAU); ctx.fill(); ctx.fillStyle = '#dcd8d0'; ctx.beginPath(); ctx.arc(bx + 30, by - 18, 10, Math.PI, TAU); ctx.fill();
+      // Hand auf der Decke, deine Silhouette an der Bettkante
+      kneeler(ctx, bx + bw * 0.55, by + bh + H * 0.12, H * 0.5, '#0a0708', 0.45, -1);
+      if (st === 2) { const k = clamp(age / 3); ctx.fillStyle = `rgba(4,3,6,${0.35 * k})`; ctx.fillRect(0, 0, W, H); }
+    } else if (st === 3) {
+      // Treppe in den Fels: Stufen in Fluchtpunktperspektive, unten violettes Licht
+      const vx = W * 0.5, vy = H * 0.34;
+      glow(ctx, vx, vy + 6, W * 0.22, rgb, 0.45 + 0.1 * Math.sin(t * 2));
+      ctx.fillStyle = '#120d1c'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(vx - 26, vy - 22); ctx.lineTo(vx - 26, vy + 26); ctx.lineTo(0, H); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(W, 0); ctx.lineTo(vx + 26, vy - 22); ctx.lineTo(vx + 26, vy + 26); ctx.lineTo(W, H); ctx.fill();
+      for (let i = 0; i < 14; i++) { const f = Math.pow(i / 14, 1.7), y = vy + 26 + f * (H - vy - 26), hw = 26 + f * W * 0.5;
+        ctx.fillStyle = `rgb(${24 + i * 2},${18 + i * 2},${34 + i * 2})`; ctx.fillRect(vx - hw, y, hw * 2, 4 + f * 14);
+        ctx.fillStyle = `rgba(${rgb},${0.18 * (1 - f)})`; ctx.fillRect(vx - hw, y, hw * 2, 1.5); }
+      for (let i = 0; i < 5; i++) { const f = i / 5, x = W * 0.08 + f * (vx - 40 - W * 0.08), y = H * 0.18 + f * (vy - H * 0.18) * 0.9; glow(ctx, x, y, 22 - f * 10, '255,210,140', 0.55); ctx.fillStyle = '#ffe2b0'; ctx.fillRect(x - 2, y - 2, 4, 4); }
+      ctx.strokeStyle = 'rgba(60,50,40,0.8)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(W * 0.08, H * 0.18); ctx.quadraticCurveTo(W * 0.3, H * 0.32, vx - 40, vy + 4); ctx.stroke();
+      // Arbeiter an den Wänden, Varo mit Lampe vor dir
+      for (const [x, s] of [[0.12, 0.42], [0.2, 0.36], [0.82, 0.4], [0.9, 0.44]]) person(ctx, W * x, H, H * s, '#050309', 0);
+      person(ctx, vx + 4, vy + 30, H * 0.13, '#06040b', Math.sin(t * 2.2) * 0.04); glow(ctx, vx + 14, vy + 18, 18, '255,220,150', 0.8 + 0.2 * Math.sin(t * 9));
+    } else {
+      // Halle: Gewölbe, Wände voller Zeichenreihen, offenes Tor, Sockel
+      const cx = W * 0.5, base = H * 0.9, aw = W * 0.47, top = H * 0.04;
+      // Wie golden die Zeichen sind: erst violett gedämpft, bei der Berührung Reihe für Reihe golden, danach ganz
+      const wake = st < 8 ? 0 : st === 8 ? clamp((age - 0.6) / 2.6) : 1;
+      ctx.fillStyle = '#16111f'; ctx.beginPath(); ctx.moveTo(cx - aw, base); ctx.lineTo(cx - aw, H * 0.42); ctx.quadraticCurveTo(cx - aw, top, cx, top); ctx.quadraticCurveTo(cx + aw, top, cx + aw, H * 0.42); ctx.lineTo(cx + aw, base); ctx.closePath(); ctx.fill();
+      if (wake > 0) glow(ctx, cx, H * 0.45, W * 0.6, gold, 0.22 * wake);
+      const rows = 6;
+      for (let row = 0; row < rows; row++) {
+        const y = H * (0.2 + row * 0.11), on = clamp(wake * (rows + 1) - (rows - 1 - row) - 0.5);
+        for (const sx of [-1, 1]) for (let k = 0; k < 7; k++) {
+          const x = cx + sx * (W * 0.12 + k * W * 0.045), seed = row * 31 + k * 7 + (sx > 0 ? 500 : 0);
+          if (on < 1) glyph(ctx, x, y, 5.5, (0.18 + 0.06 * Math.sin(t * 1.3 + row)) * (1 - on), seed);
+          if (on > 0) { glyph(ctx, x, y, 5.5, on * (0.85 + 0.15 * Math.sin(t * 3 + k + row)), seed, gold); glow(ctx, x, y, 12, gold, 0.25 * on); }
+        }
+      }
+      // Tor hinten: zwei Flügel zur Seite, dahinter Licht (violett, nach der Berührung golden)
+      const gw = W * 0.13, gh = H * 0.5, gy = base - gh, lc = wake > 0.5 ? gold : rgb;
+      glow(ctx, cx, gy + gh * 0.5, gw * 2.2, lc, 0.35 + 0.3 * wake);
+      ctx.fillStyle = `rgba(${lc},${0.5 + 0.3 * wake})`; ctx.fillRect(cx - gw / 2, gy, gw, gh);
+      ctx.fillStyle = '#241c32'; ctx.fillRect(cx - gw / 2 - gw * 0.42, gy, gw * 0.42, gh); ctx.fillRect(cx + gw / 2, gy, gw * 0.42, gh);
+      ctx.strokeStyle = 'rgba(160,130,210,0.5)'; ctx.strokeRect(cx - gw / 2 - gw * 0.42, gy, gw * 0.42, gh); ctx.strokeRect(cx + gw / 2, gy, gw * 0.42, gh);
+      // Lichtstrahl von oben (der Strahl aus dem Gürtel)
+      const beam = st === 4 ? 0.25 + 0.1 * Math.sin(t * 2) : 0.12;
+      const bg = ctx.createLinearGradient(0, 0, 0, base); bg.addColorStop(0, `rgba(230,210,255,${beam})`); bg.addColorStop(1, 'rgba(230,210,255,0)');
+      ctx.fillStyle = bg; ctx.beginPath(); ctx.moveTo(cx - 6, 0); ctx.lineTo(cx + 6, 0); ctx.lineTo(cx + 40, base); ctx.lineTo(cx - 40, base); ctx.fill();
+      ctx.fillStyle = '#0b0912'; ctx.fillRect(0, base, W, H - base);
+      ctx.fillStyle = `rgba(${wake > 0 ? gold : rgb},${0.08 + 0.14 * wake})`; ctx.beginPath(); ctx.ellipse(cx, base + 4, W * 0.34, 10, 0, 0, TAU); ctx.fill();
+      // Sockel mit einer Fassung in Form der Krone; 5–6 hält Solen die Krone, 7 liegt sie in der Fassung und leuchtet, ab 8 trägst du sie
+      const sockX = cx, sockY = base - H * 0.16;
+      ctx.fillStyle = '#2a2236'; ctx.fillRect(sockX - 22, sockY, 44, H * 0.16); ctx.fillRect(sockX - 30, sockY - 6, 60, 7);
+      if (st < 7) { const a = 0.35 + 0.25 * Math.sin(t * 2.5); glow(ctx, sockX, sockY - 4, 30, rgb, 0.3 * a); ctx.strokeStyle = `rgba(${rgb},${0.5 + 0.4 * a})`; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(sockX - 17, sockY - 3); ctx.lineTo(sockX - 17, sockY - 12); ctx.lineTo(sockX - 9, sockY - 7); ctx.lineTo(sockX, sockY - 15); ctx.lineTo(sockX + 9, sockY - 7); ctx.lineTo(sockX + 17, sockY - 12); ctx.lineTo(sockX + 17, sockY - 3); ctx.stroke(); }
+      if (st >= 5) kneeler(ctx, cx, base + 6, H * 0.42, '#05030a', 0);
+      if (st === 5 || st === 6) crownShape(ctx, cx + W * 0.2 - 16, base - H * 0.2, 11, 0.1, t);
+      if (st === 7) { const k = clamp(age / 1.6); crownShape(ctx, sockX, sockY - 8, 17, 0.2 + 0.8 * k, t); glow(ctx, sockX, sockY - 10, 40 + 60 * k, '235,225,255', 0.35 * k + 0.1 * Math.sin(t * 6) * k); }
+      if (st >= 8) crownShape(ctx, cx, base + 6 - H * 0.42 * 0.98, 13, 1, t);
+      if (st === 8 && age > 0.2 && age < 1.6) { const b = 1 - Math.abs(age - 0.8) / 0.8; ctx.fillStyle = `rgba(255,236,190,${0.45 * clamp(b)})`; ctx.fillRect(0, 0, W, H); }
+      // Die anderen: Varo (Lampe), Solen (Robe), Kade, Ratsleute; ab der Berührung sinken sie nacheinander auf die Knie
+      const crowd = [[-0.27, 0.34, 'varo'], [0.22, 0.36, 'solen'], [-0.16, 0.37, 'kade'], [-0.38, 0.3, 'c'], [0.34, 0.31, 'c'], [0.42, 0.28, 'c']];
+      crowd.forEach(([dx, hs, who], i) => {
+        if (st === 4 && who !== 'varo' && who !== 'c') return;
+        if (st === 5 && who === 'kade') return;
+        const kk = st < 8 ? 0 : st === 8 ? clamp((age - 2.0 - i * 0.45) / 0.8) : who === 'kade' && st === 11 ? 0.55 : 1;
+        const x = cx + dx * W, sway = st < 8 ? Math.sin(t * 1.1 + i) * 0.02 : 0;
+        if (kk <= 0) person(ctx, x, base, H * hs, '#07050c', sway); else kneeler(ctx, x, base, H * hs, '#07050c', kk, dx < 0 ? 1 : -1);
+        if (who === 'varo') glow(ctx, x + 14, base - H * hs * (0.6 - 0.2 * kk), 20, '255,220,150', 0.6);
+      });
+    }
+    // Staub im Licht
+    const rd = rnd(43), dc = st >= 6 ? '255,225,170' : '220,200,255'; for (let i = 0; i < 36; i++) { const x = (rd() * W + t * 5 * (rd() - 0.5) + W) % W, y = (rd() * H + t * 3) % H; ctx.fillStyle = `rgba(${dc},0.16)`; ctx.fillRect(x, y, 1.5, 1.5); }
   };
   DRAW.raid = (ctx, W, H, t, pl, o) => DRAW.pirates(ctx, W, H, t, pl, o);
   DRAW.phase = (ctx, W, H, t, pl, o) => {

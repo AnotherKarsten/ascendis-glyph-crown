@@ -1885,7 +1885,7 @@ body.turn-running #news-ticker { opacity: 0.3; }
 .retreat-pick p { margin: 0; font-size: 12px; }
 .battle-modal .battle-stage { position: relative; }
 /* Lagebericht nach jeder Kampfrunde */
-.round-report { position: absolute; left: 50%; top: 96px; transform: translateX(-50%); z-index: 4; display: grid; justify-items: center; gap: 6px; min-width: 300px; padding: 10px 18px;
+.round-report { position: absolute; left: 50%; top: 96px; transform: translateX(-50%); z-index: 4; display: grid; justify-items: center; gap: 6px; width: min(560px, calc(100% - 24px)); box-sizing: border-box; padding: 10px 18px;
   background: rgba(10,16,30,0.88); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 26px rgba(0,0,0,0.5); animation: rrIn .25s ease-out; white-space: nowrap; }
 .round-report[hidden] { display: none; }
 .round-report.pos { border-color: rgba(95,211,138,0.6); } .round-report.warn { border-color: rgba(240,180,41,0.6); } .round-report.neg { border-color: rgba(255,90,90,0.65); }
@@ -1895,13 +1895,13 @@ body.turn-running #news-ticker { opacity: 0.3; }
 .rr-nums { display: flex; gap: 14px; font-size: 13px; font-weight: 600; }
 .rr-voice { display: flex; gap: 10px; align-items: center; width: 100%; padding-top: 6px; border-top: 1px solid var(--line); }
 .rr-voice canvas { width: 44px; height: 51px; flex: none; border-radius: 8px; background: rgba(255,255,255,0.04); }
-.rr-voice b { font-size: 12px; color: #c97a6a; } .rr-say { margin: 2px 0 0; font-size: 13px; color: #e6ecf7; white-space: normal; max-width: 390px; }
+.rr-voice b { font-size: 12px; color: #c97a6a; } .rr-say { margin: 2px 0 0; font-size: 13px; color: #e6ecf7; white-space: normal; min-height: 2.6em; }
 .rr-cmd { display: flex; gap: 8px; align-items: center; }
 .rr-cmd .seg-btn { height: 30px; padding: 0 10px; display: inline-flex; align-items: center; gap: 5px; font-size: 13px; white-space: nowrap; }
 .rr-cmd .seg-btn svg { width: 14px; height: 14px; }
-.rr-cmd-txt { font-size: 12px; white-space: normal; max-width: 440px; text-align: center; } .rr-cmd-txt.preview { color: #9fd0ff; font-style: italic; }
-.rr-cmd .rr-tick { display: none; font-style: normal; } .rr-cmd .seg-btn.on .rr-tick { display: inline-flex; color: #7ef0a4; }
-.rr-cmd .seg-btn.on { font-weight: 700; }
+.rr-cmd-txt { font-size: 12px; white-space: normal; width: 100%; min-height: 2.7em; line-height: 1.35; text-align: center; } .rr-cmd-txt.preview { color: #9fd0ff; font-style: italic; }
+.rr-cmd .rr-tick { display: inline-flex; visibility: hidden; font-style: normal; } .rr-cmd .seg-btn.on .rr-tick { visibility: visible; color: #7ef0a4; }
+.rr-cmd .seg-btn { font-weight: 600; }
 .rr-go { display: grid; justify-items: center; gap: 4px; } .rr-go[hidden] { display: none; }
 .rr-go .btn svg { width: 12px; height: 12px; }
 .rr-timer { display: block; width: 180px; height: 3px; border-radius: 2px; background: rgba(255,255,255,0.1); overflow: hidden; }
@@ -2434,3 +2434,61 @@ table.cmp .sort-ar { font-size: 9px; margin-left: 3px; color: var(--accent); }
 /* Wartende Meldungen nach einer Aktion aus einem Meldungsfenster */
 .seq-pill { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 19; white-space: nowrap; box-shadow: 0 0 0 0 rgba(255, 214, 120, .6), 0 4px 12px rgba(0, 0, 0, .35); animation: seqPulse 1.6s ease-out infinite; }
 @keyframes seqPulse { 0% { box-shadow: 0 0 0 0 rgba(255, 214, 120, .55), 0 4px 12px rgba(0, 0, 0, .35); } 100% { box-shadow: 0 0 0 14px rgba(255, 214, 120, 0), 0 4px 12px rgba(0, 0, 0, .35); } }
+
+/* ---------- Prolog: Nachtpatrouille (Kinoränder, Funk, Ziel) ---------- */
+body.prolog #topbar, body.prolog #side, body.prolog #end-turn-box, body.prolog #path-box, body.prolog #tutorial, body.prolog #news-ticker, body.prolog .seq-pill { display: none !important; }
+body.prolog-out #topbar, body.prolog-out #side, body.prolog-out #end-turn-box { animation: proIn 1.6s ease-out both; }
+@keyframes proIn { from { opacity: 0; } to { opacity: 1; } }
+#prolog-hud { position: fixed; inset: 0; z-index: 15; pointer-events: none; }
+#prolog-hud .pro-click { position: absolute; inset: 0; pointer-events: auto; }
+#prolog-hud .pro-bar { position: absolute; left: 0; right: 0; height: 7vh; background: #000; transition: transform 1.6s ease-in; }
+#prolog-hud .pro-bar.top { top: 0; } #prolog-hud .pro-bar.bot { bottom: 0; }
+#prolog-hud.out .pro-bar.top { transform: translateY(-100%); } #prolog-hud.out .pro-bar.bot { transform: translateY(100%); }
+#prolog-hud.out .pro-cap, #prolog-hud.out .pro-skip, #prolog-hud.out .pro-goal, #prolog-hud.out .pro-radio { opacity: 0; transition: opacity 0.6s; }
+#prolog-hud.out .pro-click { pointer-events: none; }
+#prolog-hud .pro-cap { position: absolute; left: 22px; top: calc(7vh + 16px); display: grid; gap: 2px; color: #c9d3e6; text-shadow: 0 2px 6px #000; white-space: nowrap; }
+#prolog-hud .pro-cap small { font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: #ffd27a; }
+#prolog-hud .pro-cap b { font-size: 18px; font-weight: 600; }
+#prolog-hud .pro-skip { position: absolute; right: 18px; top: calc(7vh + 14px); pointer-events: auto; opacity: 0.75; white-space: nowrap; }
+#prolog-hud .pro-skip:hover { opacity: 1; }
+#prolog-hud .pro-goal { position: absolute; left: 50%; top: calc(7vh + 14px); transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 8px 16px 8px 10px;
+  background: rgba(10,14,26,0.88); border: 1px solid rgba(240,180,41,0.6); border-radius: 12px; box-shadow: 0 6px 20px rgba(0,0,0,0.5); white-space: nowrap; }
+#prolog-hud .pro-goal.in { animation: proGoal 0.5s ease-out; }
+@keyframes proGoal { from { opacity: 0; transform: translate(-50%, -8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+#prolog-hud .pro-goal-ico { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: rgba(240,180,41,0.18); color: #ffd27a; }
+#prolog-hud .pro-goal-ico .i { width: 18px; height: 18px; }
+#prolog-hud .pro-goal b { display: block; color: #ffe3a0; font-size: 14px; }
+#prolog-hud .pro-goal small { display: block; color: #9aa6bd; font-size: 12px; }
+#prolog-hud .pro-radio { position: absolute; left: 50%; bottom: calc(7vh + 14px); transform: translateX(-50%); width: min(720px, calc(100vw - 32px)); display: flex; gap: 12px; align-items: center; padding: 10px 12px;
+  background: linear-gradient(180deg, rgba(14,20,38,0.95), rgba(8,11,22,0.95)); border: 1px solid rgba(110,160,255,0.45); border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,0.6); pointer-events: auto; }
+#prolog-hud .pro-radio.in { animation: proRadio 0.45s ease-out; }
+@keyframes proRadio { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+#prolog-hud .pro-radio canvas.face { flex: none; border-radius: 10px; background: radial-gradient(circle at 50% 35%, #22304f, #0a0f1d); border: 1px solid rgba(110,160,255,0.35); }
+#prolog-hud .pro-who { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
+#prolog-hud .pro-who b { color: #9fd0ff; }
+#prolog-hud .pro-who small { color: #7d8aa8; font-size: 11px; display: inline-flex; align-items: center; gap: 4px; }
+#prolog-hud .pro-who small .i { width: 12px; height: 12px; }
+#prolog-hud .pro-text { margin: 4px 0 0; min-height: 3.9em; line-height: 1.3; color: #e6ecf8; font-size: 14px; }
+#prolog-hud .pro-next { flex: none; align-self: flex-end; white-space: nowrap; }
+#prolog-hud .pro-title { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); padding: 14px 28px; border-radius: 14px; background: rgba(5,8,16,0.8); border: 1px solid rgba(240,180,41,0.55);
+  white-space: nowrap; animation: proTitle 3s ease-in-out both; }
+#prolog-hud .pro-title b { font-size: 24px; color: #ffe3a0; letter-spacing: 0.02em; }
+@keyframes proTitle { 0% { opacity: 0; transform: translate(-50%, -40%); } 20%, 75% { opacity: 1; transform: translate(-50%, -50%); } 100% { opacity: 0; transform: translate(-50%, -55%); } }
+.pro-open .pro-hook { margin: 4px 0 6px; font-style: italic; color: #c9b8f0; }
+.pro-open .arr-foot, .crown-modal .arr-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.crown-modal .event-stage { cursor: pointer; }
+.crown-modal .cr-sub { display: flex; gap: 12px; align-items: flex-start; min-height: 92px; padding: 2px 4px 6px; }
+.crown-modal .cr-sub.in { animation: proSub 0.5s ease-out; }
+@keyframes proSub { from { opacity: 0; } to { opacity: 1; } }
+.crown-modal .cr-fig:empty { display: none; }
+.crown-modal .cr-fig canvas { display: block; border-radius: 10px; background: radial-gradient(circle at 50% 35%, #2a2240, #0b0816); border: 1px solid rgba(190,150,255,0.35); }
+.crown-modal .cr-who { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
+.crown-modal .cr-who b { color: #ffe3a0; }
+.crown-modal .cr-who small { color: #9aa6bd; font-size: 12px; }
+.crown-modal .cr-text { margin: 4px 0 0; min-height: 4.1em; line-height: 1.35; color: #eef0f8; font-size: 15px; }
+.crown-modal .cr-sub.narr .cr-text { font-style: italic; color: #d8ccf6; }
+.crown-modal .cr-sub.narr .cr-who b { color: #b9a4ec; font-weight: 600; }
+.crown-modal .cr-dots { display: flex; gap: 6px; }
+.crown-modal .cr-dots i { width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,0.18); }
+.crown-modal .cr-dots i.on { background: #ffd27a; }
+#prolog-hud [hidden] { display: none !important; }

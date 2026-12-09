@@ -53,7 +53,7 @@
       const SKINS = [[214, 172, 140], [176, 124, 92], [120, 84, 60], [232, 196, 170], [150, 105, 75], [198, 160, 118]];
       const HAIRS = ['#1e1612', '#3b2b22', '#7a4a2a', '#c9a35a', '#d0ccc4', '#8a2a1a', '#2b2b38'];
       const skin = o.varo ? [168, 118, 88] : sd != null ? SKINS[sd % SKINS.length] : o.advisor ? [196, 150, 120] : [214, 172, 140];
-      const hair = o.varo ? '#cfc9c0' : sd != null ? HAIRS[(sd * 3 + Math.floor(sd / 2)) % HAIRS.length] : o.advisor ? '#2a1d18' : '#3b2b22';
+      const hair = o.elder ? '#dcd8d0' : o.varo ? '#cfc9c0' : sd != null ? HAIRS[(sd * 3 + Math.floor(sd / 2)) % HAIRS.length] : o.advisor ? '#2a1d18' : '#3b2b22';
       if (sd != null && o.long == null) { o = Object.assign({}, o, { advisor: sd % 2 === 0, beard: sd % 4 === 1 }); }
       const cx = w * 0.5, cy = h * 0.42 + Math.sin(t * 1.2) * h * 0.004;
       shoulders(ctx, w, h, o.varo ? [150, 112, 60] : col, o.varo ? null : 'officer');
