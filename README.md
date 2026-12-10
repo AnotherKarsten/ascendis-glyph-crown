@@ -4,44 +4,32 @@
 
 <img src="bilder/de-titel.jpg" alt="Titelbild mit Hauptmenü" width="100%">
 
-Ein rundenbasiertes Strategiespiel im Weltraum, direkt im Browser.
+*Ascendis: Glyph Crown* ist ein rundenbasiertes Strategiespiel im Weltraum, das ohne Installation direkt im Browser läuft.
 
-Es ist Nacht über deiner Heimatwelt. Du fliegst Patrouille, Blau Zwei, neben deiner Staffelführerin Tessa Kade. Unten in der Hauptstadt liegt dein Vater im Sterben, Regent Aurel, und du denkst eigentlich nur an ihn. Dann meldet der Scanner im Trümmergürtel einen Stein, der dort nicht hingehört. Er ist über und über mit Zeichen bedeckt, und Piraten unter schwarzer Flagge bewachen ihn. Nach dem Gefecht schickt der Stein einen Lichtstrahl hinunter auf die Hauptstadt und zerfällt.
-
-Kaum gelandet, wirst du in den Palast gerufen. Dein Vater hat noch ein paar Worte für dich, dann schlägt die Glocke über dem Ratssaal achtmal. Am nächsten Morgen öffnet sich unter der Stadt eine Kammer, die seit Jahrtausenden verschlossen war. In ihrem Sockel ist eine Fassung, und sie hat genau die Form der Krone deines Vaters. Ein altes Kinderlied, das jeder in der Stadt kennt, hatte es immer gesagt: *Wenn der Stein im Gürtel spricht, trägt ein Kind des Himmels die Krone und führt uns hinaus zu den Sternen.*
+Alles beginnt in einer einzigen Nacht. Auf einer Routinepatrouille stößt du im Trümmergürtel deiner Heimatwelt auf einen Stein voller fremder Zeichen, während dein Vater, der Regent, im Palast im Sterben liegt. Am nächsten Morgen liegt das Schicksal dieser Welt in deinen Händen, und unter der Hauptstadt hat sich etwas geöffnet, das seit Jahrtausenden auf dich zu warten scheint.
 
 ## Worum es geht
 
-Von da an trägst du die Verantwortung für eine einzige Welt und einen Himmel, der noch sehr klein ist. Deine Astronomen kennen nur die nächsten Sterne. Mira Solen vom Rat beugt sich dem alten Recht, behält dich aber im Auge, und bevor die Flotte aufbrechen darf, will der Rat sehen, dass du zu Hause regieren kannst.
+Du übernimmst eine Heimatwelt, deren Schiffe das eigene Sonnensystem längst bereisen, während die Sterne dahinter noch namenlose Lichtpunkte sind. Zunächst gilt es, zu Hause Fuß zu fassen und den Rat davon zu überzeugen, dass du regieren kannst. Danach öffnet sich die Galaxis: Du gründest Kolonien und lässt sie zu blühenden Stadtwelten heranwachsen, treibst die Forschung voran, baust deine Werften und Flotten aus und begegnest anderen Völkern, mit denen du Handel treiben, Bündnisse schließen oder Kriege führen kannst.
 
-Danach wird die Galaxis groß. Du baust Siedlungen zu Stadtwelten aus, schickst Kolonieschiffe voller Siedler los, forschst, rüstest deine Werften auf und triffst auf andere Völker. Mit manchen wirst du handeln, mit anderen wirst du kämpfen müssen.
-
-Und überall liegen weitere Steine. Sie gehören zur Chronik der Ithraner, eines Volkes, das lange vor allen anderen hier war und dann verschwand. Wer ein Kapitel als Erstes entschlüsselt, behält den Vorteil daraus. Die Geschichte selbst erfahren alle, auch deine Rivalen. Und wer am Ende vor dem steht, was die Ithraner zurückgelassen haben, muss entscheiden, was daraus wird.
+Über die Karte verstreut liegen weitere Steine wie jener aus der ersten Nacht. Sie erzählen nach und nach die Geschichte der Ithraner, eines Volkes, das lange vor allen anderen hier war. Wer ihre Zeichen als Erster entschlüsselt, gewinnt einen Vorsprung. Geheim halten lässt sich ihre Geschichte jedoch nicht. Ein erwachter Stein sendet ein Signal schneller als das Licht in die Galaxis hinaus, das jede Sternwarte auffängt. Und was ein Volk entschlüsselt, macht bald als Gerücht unter Händlern die Runde, landet in den Fachblättern der Wissenschaft und schließlich in den galaktischen Nachrichten, bis es selbst der ärgste Feind kennt. Und am Ende wartet eine Entscheidung, die die ganze Galaxis betrifft.
 
 <img src="bilder/de-bauwerk.jpg" alt="Bauwerk mit eigener Szene" width="49%"> <img src="bilder/de-kampf.jpg" alt="Raumschlacht" width="49%">
 <img src="bilder/de-szene.jpg" alt="Ereignis mit Entscheidung" width="49%"> <img src="bilder/de-wunder.jpg" alt="Fertiges Weltwunder" width="49%">
 
-Was mir dabei wichtig war:
+## Was das Spiel ausmacht
 
-- Jede Entscheidung hat ihren Preis, und du siehst ihn, bevor du dich festlegst.
-- Besondere Momente bekommen eine eigene Szene: die erste Kolonie, ein fertiges Weltwunder, ein entschlüsseltes Kapitel. Der Alltag bleibt kurz und knapp.
-- Kämpfe kannst du laufen lassen oder selbst führen, mit Aufstellung, Schlachtbefehl und Rückzug, wenn es eng wird.
-- Musik und Klang entstehen beim Spielen und folgen dem, was gerade passiert.
-- Die anderen Völker spielen nach denselben Regeln wie du. Auf „Schwer“ und „Brutal“ bekommen sie mehr Ertrag, und das steht auch so im Menü.
+Bei wichtigen Entscheidungen siehst du auf einen Blick, was sie voraussichtlich kosten und bringen, sodass du selbst abwägen kannst. Besondere Momente wie die erste Kolonie, ein vollendetes Weltwunder oder ein entschlüsseltes Kapitel bekommen eine eigene, animierte Szene, während der Alltag in kurzen Meldungen vorbeizieht. Raumschlachten kannst du automatisch ablaufen lassen oder selbst führen, mit Aufstellung, Schlachtbefehlen und dem rechtzeitigen Rückzug. Musik und Klang entstehen während des Spiels und folgen dem, was gerade geschieht. Die anderen Völker spielen dabei nach denselben Regeln wie du; auf den Stufen „Schwer“ und „Brutal“ erhalten sie höhere Erträge, und das Menü sagt dir das auch offen.
 
 ## Spielen
 
-Am einfachsten über den Link oben. Es gibt keine Anmeldung und nichts zu installieren.
-
-Ohne Internet geht es auch: oben auf dieser Seite **Code → Download ZIP** wählen, entpacken und `index.html` doppelklicken. Getestet mit aktuellen Versionen von Chrome, Edge und Firefox.
-
-Die Sprache lässt sich im Hauptmenü umstellen (Deutsch oder Englisch).
+Am einfachsten startest du das Spiel über den Link oben, ohne Anmeldung und ohne Installation. Wer lieber offline spielt, wählt oben auf dieser Seite **Code → Download ZIP**, entpackt die Datei und öffnet `index.html` per Doppelklick. Das Spiel ist mit aktuellen Versionen von Chrome, Edge und Firefox getestet, und die Sprache lässt sich im Hauptmenü zwischen Deutsch und Englisch umstellen.
 
 ## Spielstände
 
-Nach jeder Runde speichert das Spiel automatisch, dazu kommen zehn Speicherplätze im Menü. Alles liegt im Speicher deines Browsers, auf deinem Gerät. Wer im Browser die Websitedaten löscht, löscht damit auch die Spielstände.
+Das Spiel speichert nach jeder Runde automatisch, und im Menü stehen dir zusätzlich zehn Speicherplätze zur Verfügung. Alle Spielstände liegen im Speicher deines Browsers auf deinem eigenen Gerät. Löschst du dort die Websitedaten, sind deshalb auch die Spielstände verloren.
 
-Über **Exportieren** im Spielmenü bekommst du eine Datei, die du sichern oder auf einem anderen Rechner wieder einlesen kannst. Die Online-Fassung und eine heruntergeladene Kopie haben getrennte Speicher; mit Export und Import ziehst du einen Spielstand von der einen in die andere um.
+Mit **Exportieren** im Spielmenü erhältst du eine Datei, die du als Sicherung aufbewahren oder auf einem anderen Rechner wieder einlesen kannst. Da die Online-Fassung und eine heruntergeladene Kopie getrennte Speicher haben, ziehst du einen Spielstand auf demselben Weg von der einen in die andere um.
 
 ## Steuerung
 
@@ -49,27 +37,28 @@ Nach jeder Runde speichert das Spiel automatisch, dazu kommen zehn Speicherplät
 | --- | --- |
 | Karte verschieben, zoomen | Ziehen, Mausrad |
 | System, Planet oder Flotte wählen | Linksklick |
+| System groß ansehen | Doppelklick |
 | Flotte losschicken | Rechtsklick auf ein System |
 | Zug beenden | Enter |
 | Forschung, Diplomatie, Nachrichten, Statistik | F, D, N, S |
 | Heimatwelt, Imperium | H, I |
 | Menü, Fenster schließen | Esc |
 
-Fast jeder Wert erklärt beim Darüberfahren mit der Maus, woraus er sich zusammensetzt. Admiralin Kade begleitet dich durch die ersten Runden; das lässt sich beim Start abwählen.
+Fährst du mit der Maus über einen Wert, erklärt dir das Spiel, wie er zustande kommt. In den ersten Runden steht dir Admiralin Kade zur Seite; wer das Spiel schon kennt, kann diese Begleitung beim Start abwählen.
 
 ## Datenschutz
 
-Das Spiel schickt nichts ins Netz. Es gibt keine Konten, keine Werbung, keine Cookies und kein Tracking. Spielstände und Einstellungen bleiben im lokalen Speicher deines Browsers.
+Das Spiel sendet keine Daten ins Netz. Es gibt keine Konten, keine Werbung, keine Cookies und kein Tracking, und Spielstände wie Einstellungen bleiben im lokalen Speicher deines Browsers.
 
-Die Seite selbst liegt bei GitHub Pages. Beim Abruf verarbeitet GitHub, wie jeder Webserver, technische Daten wie deine IP-Adresse. Mehr dazu steht im [GitHub General Privacy Statement](https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement).
+Die Seite selbst wird über GitHub Pages bereitgestellt. Wie jeder Webserver verarbeitet GitHub dabei technische Daten wie deine IP-Adresse; Näheres dazu steht im [GitHub General Privacy Statement](https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement).
 
 ## Technik
 
-Reines HTML, CSS und JavaScript, ohne Bibliotheken, ohne Build-Schritt und ohne fremde Schriften, Bilder oder Tondateien. Planeten, Schiffe, Szenen und Musik entstehen beim Spielen im Browser.
+Das Spiel besteht aus reinem HTML, CSS und JavaScript, ohne Bibliotheken, ohne Build-Schritt und ohne fremde Schriften, Bilder oder Tondateien. Planeten, Schiffe, Szenen und Musik entstehen erst beim Spielen im Browser.
 
 ## Rechte
 
-Siehe [LICENSE.md](LICENSE.md). Kurz: Spielen ist ausdrücklich erlaubt, online und als heruntergeladene Kopie. Alle übrigen Rechte liegen beim Autor.
+Details stehen in [LICENSE.md](LICENSE.md). Kurz gesagt: Du darfst das Spiel gerne spielen, online wie als heruntergeladene Kopie. Alle übrigen Rechte liegen beim Autor.
 
 ---
 
@@ -81,44 +70,32 @@ Siehe [LICENSE.md](LICENSE.md). Kurz: Spielen ist ausdrücklich erlaubt, online 
 
 <img src="bilder/en-titel.jpg" alt="Title screen with main menu" width="100%">
 
-A turn-based space strategy game that runs right in your browser.
+*Ascendis: Glyph Crown* is a turn-based space strategy game that runs right in your browser, with nothing to install.
 
-It is night over your homeworld. You are flying patrol as Blue Two, next to your squadron leader Tessa Kade. Down in the capital your father, Regent Aurel, is dying, and he is all you can think about. Then your scanner picks up a stone in the debris belt that has no business being there. It is covered in symbols, and pirates flying the black flag are guarding it. After the fight the stone sends a beam of light down onto the capital and crumbles.
-
-The moment you land, you are called to the palace. Your father has a few last words for you, then the bell above the council hall strikes eight times. The next morning a chamber opens beneath the city, sealed for thousands of years. In its pedestal is a setting shaped exactly like your father's crown. An old nursery rhyme that everyone in the city knows had said it all along: *When the stone in the belt speaks, a child of the sky will wear the crown and lead us out to the stars.*
+It all begins on a single night. On a routine patrol through the debris belt of your homeworld you come across a stone covered in strange symbols, while your father, the Regent, lies dying in the palace. By morning the fate of this world is in your hands, and beneath the capital something has opened that seems to have been waiting for you for thousands of years.
 
 ## What it is about
 
-From that moment you are responsible for a single world and a sky that is still very small. Your astronomers only know the nearest stars. Mira Solen of the council bows to the old law but keeps a close eye on you, and before the fleet may leave, the council wants to see that you can rule at home.
+You take over a homeworld whose ships have long travelled its own star system, while the stars beyond are still nameless points of light. First you need to find your footing at home and convince the council that you are fit to rule. Then the galaxy opens up: you found colonies and grow them into thriving city worlds, push your research forward, expand your shipyards and fleets, and meet other peoples to trade with, ally with or go to war against.
 
-Then the galaxy opens up. You turn settlements into city worlds, send out colony ships full of settlers, research, upgrade your shipyards and meet other peoples. Some you will trade with, others you will have to fight.
-
-And there are more stones out there. They belong to the chronicle of the Ithrans, a people who were here long before anyone else and then vanished. Whoever deciphers a chapter first keeps the advantage it brings. The story itself is shared with everyone, your rivals included. And whoever finally stands before what the Ithrans left behind will have to decide what becomes of it.
+Scattered across the map are more stones like the one from that first night. Piece by piece they tell the story of the Ithrans, a people who were here long before anyone else. Whoever deciphers their symbols first gains an edge. Their story, however, cannot be kept secret. An awakened stone sends a faster-than-light signal out into the galaxy that every observatory picks up. And whatever one people deciphers soon spreads as rumour among traders, appears in scientific journals and finally on the galactic news, until even your bitterest enemy knows it. And at the end waits a decision that concerns the entire galaxy.
 
 <img src="bilder/en-bauwerk.jpg" alt="Building with its own scene" width="49%"> <img src="bilder/en-kampf.jpg" alt="Space battle" width="49%">
 <img src="bilder/en-szene.jpg" alt="Event with a decision" width="49%"> <img src="bilder/en-wunder.jpg" alt="Completed wonder" width="49%">
 
-A few things I cared about:
+## What makes it special
 
-- Every decision has a price, and you see it before you commit.
-- Special moments get a scene of their own: your first colony, a finished wonder, a deciphered chapter. Everyday news stays short.
-- Battles can run on their own or be led by you, with formations, battle orders and a retreat when things get tight.
-- Music and sound are made while you play and follow what is happening.
-- The other peoples play by the same rules you do. On Hard and Brutal they get higher yields, and the menu says so.
+For important decisions you can see at a glance what they are likely to cost and bring, so you can weigh them up yourself. Special moments such as your first colony, a completed wonder or a deciphered chapter get an animated scene of their own, while everyday news passes by in short messages. You can let space battles resolve on their own or command them yourself, with formations, battle orders and a timely retreat. Music and sound are created as you play and follow whatever is happening. The other peoples play by the same rules you do; on Hard and Brutal they receive higher yields, and the menu tells you so openly.
 
 ## Playing
 
-The easiest way is the link above. No sign-up, nothing to install.
-
-It also works offline: choose **Code → Download ZIP** at the top of this page, unzip it and double-click `index.html`. Tested with current versions of Chrome, Edge and Firefox.
-
-You can switch the language (German or English) in the main menu.
+The easiest way to start is the link above, with no sign-up and nothing to install. If you prefer to play offline, choose **Code → Download ZIP** at the top of this page, unzip the file and double-click `index.html`. The game is tested with current versions of Chrome, Edge and Firefox, and you can switch between German and English in the main menu.
 
 ## Saved games
 
-The game saves automatically after every turn, and the menu has ten save slots. Everything is stored in your browser, on your device. If you clear the site data in your browser, your saves go with it.
+The game saves automatically after every turn, and the menu offers ten additional save slots. All saves are stored in your browser on your own device, so clearing the site data there will delete them as well.
 
-**Export** in the game menu gives you a file you can keep as a backup or load on another computer. The online version and a downloaded copy keep separate storage; use export and import to move a game between them.
+**Export** in the game menu gives you a file you can keep as a backup or load on another computer. Since the online version and a downloaded copy use separate storage, this is also how you move a game from one to the other.
 
 ## Controls
 
@@ -126,24 +103,25 @@ The game saves automatically after every turn, and the menu has ten save slots. 
 | --- | --- |
 | Move map, zoom | Drag, mouse wheel |
 | Select system, planet or fleet | Left click |
+| View a system up close | Double click |
 | Send a fleet | Right click on a system |
 | End turn | Enter |
 | Research, diplomacy, messages, statistics | F, D, N, S |
 | Homeworld, empire | H, I |
 | Menu, close window | Esc |
 
-Almost every number explains where it comes from when you hover over it. Admiral Kade guides you through the first turns; you can switch that off when you start.
+Hover over any number and the game explains where it comes from. Admiral Kade stands by your side for the first turns; if you already know the game, you can turn this off when you start.
 
 ## Privacy
 
-The game sends nothing over the network. There are no accounts, no ads, no cookies and no tracking. Saved games and settings stay in your browser's local storage.
+The game sends no data over the network. There are no accounts, no ads, no cookies and no tracking, and both your saves and your settings stay in your browser's local storage.
 
-The page itself is hosted on GitHub Pages. When you load it, GitHub processes technical data such as your IP address, like any web server does. See the [GitHub General Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+The page itself is served through GitHub Pages. Like any web server, GitHub processes technical data such as your IP address; you can find details in the [GitHub General Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 
 ## Technology
 
-Plain HTML, CSS and JavaScript, with no libraries, no build step and no third-party fonts, images or sound files. Planets, ships, scenes and music are generated in the browser while you play.
+The game is made of plain HTML, CSS and JavaScript, with no libraries, no build step and no third-party fonts, images or sound files. Planets, ships, scenes and music are generated in your browser as you play.
 
 ## Rights
 
-See [LICENSE.md](LICENSE.md). In short: you are welcome to play it, online or as a downloaded copy. All other rights are reserved by the author.
+See [LICENSE.md](LICENSE.md) for details. In short: you are welcome to play the game, online or as a downloaded copy. All other rights are reserved by the author.
