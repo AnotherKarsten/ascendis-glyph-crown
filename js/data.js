@@ -172,6 +172,20 @@ ST.DATA = (function () {
   // Werftstufen: jede Stufe öffnet größere Klassen und arbeitet schneller; Stufe 3 baut auch billiger
   const YARD_BONUS = [{ speed: 0, cost: 0 }, { speed: 0, cost: 0 }, { speed: 0.2, cost: 0 }, { speed: 0.4, cost: 0.1 }];
   const yardBonus = l => YARD_BONUS[Math.max(0, Math.min(3, l || 0))];
+  // Planetenstufen: Siedlung (1), Kolonie (2), Stadtwelt (3), Kernwelt (4). Stufe t erlaubt Gebäude bis Stufe t+1.
+  // Ausbau ist ein Bauauftrag: kostet Rohstoffe und braucht Einwohner (bei kleinen Welten ein Anteil des Platzes).
+  const TIER_MAX = 4;
+  const TIERS = {
+    2: { ind: 25, ore: 10, crystal: 0, pop: 3, share: 0.4 },
+    3: { ind: 110, ore: 45, crystal: 15, pop: 8, share: 0.6 },
+    4: { ind: 200, ore: 80, crystal: 40, pop: 14, share: 0.75 },
+  };
+  const tierCap = t => Math.min(5, (t || 1) + 1);
+  const TIER_ROOM = 0.1;      // +10 % Platz je Stufe über Siedlung
+  // Kolonieschiff-Ladung: leicht = 1 Mio. Siedler; voll = 2 Mio. Siedler + Startvorrat, aber langsamer
+  const COLONY_LOAD = { light: { pop: 1, ore: 0, crystal: 0, speed: 1 }, full: { pop: 2, ore: 60, crystal: 20, speed: 0.7 } };
+  const TRANSIT_TURNS = 3;    // Materiallieferung an Welten ohne Raumhafen
+  const PLANET_HIT = 40;      // je so viele Trefferpunkte durch den Schild wird ein Gebäude beschädigt
 
 
   // Schwerpunkte: Gebäudestufen im ganzen Reich zählen als Punkte (Gewicht je Stufe); Stufen ab 8/24/50 Punkten.
@@ -251,7 +265,7 @@ ST.DATA = (function () {
 
   return {
     PLANET_TYPES, PLANET_TYPE_WEIGHTS, STAR_TYPES, NEUTRON_SHARE, BUILDINGS, BUILDING_ORDER, PROJECTS, MISSILE, TERRAFORM, MAX_SIZE,
-    WONDERS, WONDER_FX, PERKS, TECHS, TECH_REQ, DISCOVERY_CHANCE, TECH_BRANCHES, TECH_MAX, techCost, SHIPS, SHIP_ORDER, yardLevel, yardBonus, WING, wingAtk, ORDERS, ALLOUT, TRAITS, FOCUS, FOCUS_STEPS, FOCUS_ORDER, STRATEGY_FOCUS,
+    WONDERS, WONDER_FX, PERKS, TECHS, TECH_REQ, DISCOVERY_CHANCE, TECH_BRANCHES, TECH_MAX, techCost, SHIPS, SHIP_ORDER, yardLevel, yardBonus, TIER_MAX, TIERS, tierCap, TIER_ROOM, COLONY_LOAD, TRANSIT_TURNS, PLANET_HIT, WING, wingAtk, ORDERS, ALLOUT, TRAITS, FOCUS, FOCUS_STEPS, FOCUS_ORDER, STRATEGY_FOCUS,
     FORMATIONS, PRIORITIES,
     FACTIONS, PLAYER_COLORS, SYLLABLES_A, SYLLABLES_B, SYLLABLES_C, MAP_SIZES,
   };

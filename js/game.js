@@ -109,7 +109,7 @@
       // Heimatplanet erzeugen
       const pl = addPlanet(state, sys, 'terran', 4);
       pl.name = sys.name + ' Prime';
-      Object.assign(pl, { owner: f.id, pop: 8, morale: 80, rich: 0, missiles: 8 });
+      Object.assign(pl, { owner: f.id, pop: 8, morale: 80, rich: 0, missiles: 8, tier: 2 });
       pl.buildings.shipyard = 1; pl.buildings.factory = 1; pl.buildings.lab = 1; pl.buildings.battery = 1;
       pl.def = maxDef(state, pl);
       pl.home = true;
@@ -495,7 +495,7 @@
     const wonder = state.wonders && pl.wonder && D.WONDERS[pl.type] && D.WONDERS[pl.type].effect === 'pop' ? D.WONDER_FX.pop : 0;
     const done = pl.done || {};
     // Boni addieren sich (statt sich zu multiplizieren), damit späte Welten nicht explodieren
-    const bonus = 0.1 * lvl(f, 'planetary') + 0.04 * lvl(f, 'bio') + 0.2 * ebl(pl, 'habitat') + wonder + (done.paradise ? 0.25 : 0) + (done.ecumenopolis ? 0.4 : 0) + tfx(f, 'maxPop');
+    const bonus = 0.1 * lvl(f, 'planetary') + 0.04 * lvl(f, 'bio') + 0.2 * ebl(pl, 'habitat') + wonder + (done.paradise ? 0.25 : 0) + (done.ecumenopolis ? 0.4 : 0) + tfx(f, 'maxPop') + D.TIER_ROOM * (tier(pl) - 1);
     const flat = ebl(pl, 'arcology') * 3 + (done.orbitalcity ? 4 : 0);
     return pl.size * 4 * D.PLANET_TYPES[pl.type].pop * (1 + bonus) + flat;
   }
@@ -679,7 +679,7 @@
   }
   function fleetSpeed(state, fl) {
     let sp = 99;
-    for (const [cls, n] of Object.entries(fl.ships)) if (n > 0) sp = Math.min(sp, D.SHIPS[cls].speed);
+    for (const [cls, n] of Object.entries(fl.ships)) if (n > 0) sp = Math.min(sp, D.SHIPS[cls].speed * (cls === 'colony' && loadedOf(fl) > 0 ? D.COLONY_LOAD.full.speed : 1));
     const gate = fl.dest != null && fl.fromId != null && state.systems[fl.fromId].planets.some(id => state.planets[id].owner === fl.owner && ebl(state.planets[id], 'jumpgate') > 0);
     return 55 * sp * techMult(state, fl.owner).speed * (gate ? 1.5 : 1);
   }
@@ -768,6 +768,8 @@
     for (const [c, n] of Object.entries(ships)) {
       const k = Math.min(n, fl.ships[c] || 0);
       if (k <= 0) continue;
+      // Voll beladene Kolonieschiffe gehen zuerst mit
+      if (c === 'colony' && loadedOf(fl) > 0) { const lk = Math.min(k, loadedOf(fl)); fl.loaded -= lk; newFl.loaded = lk; }
       fl.ships[c] -= k; if (!fl.ships[c]) delete fl.ships[c];
       newFl.ships[c] = k;
     }
@@ -784,6 +786,7 @@
       const nm = fleetShipCount(main), no = fleetShipCount(o), tot = Math.max(1, nm + no);
       main.xp = ((main.xp || 0) * nm + (o.xp || 0) * no) / tot;
       main.wear = ((main.wear || 0) * nm + (o.wear || 0) * no) / tot;
+      if (loadedOf(o) > 0) main.loaded = loadedOf(main) + loadedOf(o);
       for (const [c, n] of Object.entries(o.ships)) main.ships[c] = (main.ships[c] || 0) + n;
       o.ships = {};
     }
@@ -928,6 +931,21 @@
   function canAfford(f, c) { return f.ore >= (c.ore || 0) && f.crystal >= (c.crystal || 0); }
   function reqMet(f, req) { return !req || Object.entries(req).every(([k, v]) => lvl(f, k) >= v); }
 
+  // ---------- Planetenstufen ----------
+  const tier = pl => (pl && pl.tier) || 1;
+  const queuedTier = pl => tier(pl) + pl.queue.filter(q => q.kind === 'tier').length;
+  // Einwohner, die der Ausbau auf Stufe t braucht (kleine Welten: ein Anteil ihres Platzes)
+  function tierPop(state, pl, t) { const d = D.TIERS[t]; return d ? Math.round(Math.min(d.pop, maxPop(state, pl) * d.share) * 10) / 10 : 0; }
+  function tierOption(state, pl) {
+    if (pl.owner == null) return null;
+    const t = tier(pl) + 1; if (t > D.TIER_MAX) return null;
+    const f = faction(state, pl.owner), d = D.TIERS[t];
+    const cost = { ind: d.ind, ore: d.ore, crystal: d.crystal }, pop = tierPop(state, pl, t);
+    const queued = pl.queue.some(q => q.kind === 'tier');
+    return { tier: t, cost, pop, queued, popOk: pl.pop >= pop, possible: !queued && pl.pop >= pop, affordable: canAfford(f, cost) };
+  }
+  // Voll beladene Kolonieschiffe einer Flotte
+  const loadedOf = fl => Math.min((fl && fl.loaded) || 0, (fl && fl.ships.colony) || 0);
   function queuedLevel(pl, bId) {
     return bl(pl, bId) + pl.queue.filter(q => q.kind === 'building' && q.id === bId).length;
   }
@@ -939,55 +957,70 @@
     const c0 = def.cost(target), cost = { ind: Math.round(c0.ind * pf), ore: Math.round(c0.ore * pf), crystal: Math.round(c0.crystal * pf) };
     let reqOk = reqMet(f, def.req) && invented(f, 'building', bId) && (!ST.Home || bl(pl, bId) > 0 || ST.Home.introduced(f, bId));
     if (def.neutron && (!isNeutron(state, pl) || bl(pl, 'lab') < 2)) reqOk = false;
-    return { id: bId, target, cost, maxed: target > def.max, reqOk, req: def.req, affordable: canAfford(f, cost), neutronOnly: !!def.neutron };
+    // Planetenstufe begrenzt die Gebäudestufe (eingeplanter Ausbau zählt schon mit)
+    const tierNeed = target <= def.max && target > D.tierCap(queuedTier(pl)) ? target - 1 : 0;
+    if (tierNeed) reqOk = false;
+    return { id: bId, target, cost, maxed: target > def.max, reqOk, req: def.req, affordable: canAfford(f, cost), neutronOnly: !!def.neutron, tierNeed };
   }
-  function shipOption(state, pl, cls) {
+  function shipOption(state, pl, cls, load) {
     const f = faction(state, pl.owner);
     const s = D.SHIPS[cls];
+    const ld = cls === 'colony' ? D.COLONY_LOAD[load === 'full' ? 'full' : 'light'] : null;
     const cut = (s.civil ? (cls === 'colony' ? perk(f, 'colonyCost', state) + (ST.Home ? ST.Home.colonyCut(f) : 0) : 0) : perk(f, 'warCost', state)) + D.yardBonus(bl(pl, 'shipyard')).cost;
     const pm = (1 - cut) * patentMult(state, f, 'ship', cls);
-    const cost = { ind: Math.round(s.ind * pm), ore: Math.round(s.ore * pm), crystal: Math.round(s.crystal * pm) };
+    const cost = { ind: Math.round(s.ind * pm), ore: Math.round(s.ore * pm) + (ld ? ld.ore : 0), crystal: Math.round(s.crystal * pm) + (ld ? ld.crystal : 0) };
+    // Siedler kommen von der Bauwelt: dort muss mindestens 1 Mio. bleiben
+    const popNeed = ld ? ld.pop + 1 : 0, popShort = ld ? pl.pop < popNeed : false;
     const forgeOk = !s.forge || bl(pl, 'forge') > 0;
     const yardNeed = D.yardLevel(cls), yardOk = bl(pl, 'shipyard') >= yardNeed;
     // Ruhiger Aufbau: ein Kolonieschiff nach dem anderen, und erst wenn die jüngste Kolonie gewachsen ist
     const colonyWait = cls === 'colony' && ST.Home ? ST.Home.colonyWait(state, f, pl) : null;
-    return { id: cls, cost, reqOk: reqMet(f, s.req) && invented(f, 'ship', cls) && yardOk && forgeOk && !colonyWait, req: s.req, affordable: canAfford(f, cost), forgeMissing: !forgeOk,
-      yardNeed, yardMissing: bl(pl, 'shipyard') > 0 && !yardOk, colonyWait };
+    return { id: cls, cost, reqOk: reqMet(f, s.req) && invented(f, 'ship', cls) && yardOk && forgeOk && !colonyWait && !popShort, req: s.req, affordable: canAfford(f, cost), forgeMissing: !forgeOk,
+      yardNeed, yardMissing: bl(pl, 'shipyard') > 0 && !yardOk, colonyWait, load: ld ? (load === 'full' ? 'full' : 'light') : null, settlers: ld ? ld.pop : 0, popNeed, popShort };
   }
-  function enqueue(state, pl, kind, id) {
+  function enqueue(state, pl, kind, id, load) {
     const f = faction(state, pl.owner);
+    if (kind === 'tier') {
+      const o = tierOption(state, pl);
+      if (!o || !o.possible || !o.affordable) return false;
+      const wait = payMaterials(state, f, pl, o.cost);
+      pl.queue.push({ kind, id: 'tier', level: o.tier, progress: 0, cost: o.cost, wait: wait ? D.TRANSIT_TURNS : 0 });
+      return true;
+    }
     if (kind === 'dig') {
       const o = digOption(state, pl);
       if (!o || !o.possible || !o.affordable) return false;
       const wait = payMaterials(state, f, pl, o.cost);
-      pl.queue.push({ kind, id: 'dig', level: pl.ruin.stage + 1, progress: 0, cost: o.cost, wait: wait ? 1 : 0 });
+      pl.queue.push({ kind, id: 'dig', level: pl.ruin.stage + 1, progress: 0, cost: o.cost, wait: wait ? D.TRANSIT_TURNS : 0 });
       return true;
     }
     if (kind === 'chamber') {
       const o = ST.Home && ST.Home.chamberOption(state, pl);
       if (!o || !o.possible || !o.affordable) return false;
       const wait = payMaterials(state, f, pl, o.cost);
-      pl.queue.push({ kind, id: 'chamber', level: o.stage, progress: 0, cost: o.cost, wait: wait ? 1 : 0 });
+      pl.queue.push({ kind, id: 'chamber', level: o.stage, progress: 0, cost: o.cost, wait: wait ? D.TRANSIT_TURNS : 0 });
       return true;
     }
     if (kind === 'wonder') {
       const o = wonderOption(state, pl);
       if (!o || o.id !== id || !o.possible || !o.affordable) return false;
       const wait = payMaterials(state, f, pl, o.cost);
-      pl.queue.push({ kind, id, level: 1, progress: 0, cost: Object.assign({}, o.cost), wait: wait ? 1 : 0 });
+      pl.queue.push({ kind, id, level: 1, progress: 0, cost: Object.assign({}, o.cost), wait: wait ? D.TRANSIT_TURNS : 0 });
       return true;
     }
     if (kind === 'project') {
       const o = projectOption(state, pl, id);
       if (!o.reqOk || !o.possible || !o.affordable) return false;
       const wait = payMaterials(state, f, pl, o.cost);
-      pl.queue.push({ kind, id, level: 1, progress: 0, cost: o.cost, wait: wait ? 1 : 0 });
+      pl.queue.push({ kind, id, level: 1, progress: 0, cost: o.cost, wait: wait ? D.TRANSIT_TURNS : 0 });
       return true;
     }
-    const opt = kind === 'building' ? buildingOption(state, pl, id) : shipOption(state, pl, id);
+    const opt = kind === 'building' ? buildingOption(state, pl, id) : shipOption(state, pl, id, load);
     if (!opt.reqOk || opt.maxed || !opt.affordable) return false;
     const wait = payMaterials(state, f, pl, opt.cost);
-    pl.queue.push({ kind, id, level: opt.target, progress: 0, cost: opt.cost, wait: wait ? 1 : 0 });
+    pl.queue.push({ kind, id, level: opt.target, progress: 0, cost: opt.cost, wait: wait ? D.TRANSIT_TURNS : 0 });
+    // Siedler steigen gleich ein und fehlen der Bauwelt (beim Abbruch kehren sie zurück)
+    if (opt.settlers) { const q = pl.queue[pl.queue.length - 1]; q.load = opt.load; q.settlers = opt.settlers; pl.pop = Math.max(0.5, pl.pop - opt.settlers); }
     if (kind === 'ship' && ST.Home) ST.Home.useSeedPlan(f, id);
     return true;
   }
@@ -997,7 +1030,8 @@
     // Rohstoffe zurück, Bauleistung verfällt; höhere Stufen desselben Gebäudes ebenfalls entfernen
     const removed = q.kind === 'building' ? pl.queue.filter(x => x.kind === 'building' && x.id === q.id && x.level >= q.level) : [q];
     syncStores(state, f);
-    for (const r of removed) { f.ore += r.cost.ore || 0; f.crystal += r.cost.crystal || 0; pl.store.ore += r.cost.ore || 0; pl.store.crystal += r.cost.crystal || 0; }
+    for (const r of removed) { f.ore += r.cost.ore || 0; f.crystal += r.cost.crystal || 0; pl.store.ore += r.cost.ore || 0; pl.store.crystal += r.cost.crystal || 0; if (r.settlers) pl.pop += r.settlers; }
+    // Ausbau abgebrochen: darauf wartende höhere Gebäudestufen bleiben, sind aber erst nach erneutem Ausbau baubar
     pl.queue = pl.queue.filter(x => !removed.includes(x));
   }
   // Bauliste umsortieren: einen Auftrag eine Stelle nach vorn; Fortschritt bleibt am Auftrag.
@@ -1093,12 +1127,18 @@
   // ---------- Kolonisieren, Invasion, Bombardement ----------
   function colonize(state, fl, pl) {
     if (!fl.ships.colony || fl.systemId !== pl.systemId || !canColonize(state, fl.owner, pl)) return false;
+    // Ladung: voll beladene Schiffe bringen mehr Siedler und einen Startvorrat mit
+    const full = loadedOf(fl) > 0, load = D.COLONY_LOAD[full ? 'full' : 'light'];
+    if (full) fl.loaded--;
     fl.ships.colony--; if (!fl.ships.colony) delete fl.ships.colony;
-    Object.assign(pl, { owner: fl.owner, pop: 1, morale: 75, buildings: {}, queue: [], def: 0, dmg: {} }); focusDirty(state);
+    if (fl.loaded > (fl.ships.colony || 0)) fl.loaded = fl.ships.colony || 0;
+    Object.assign(pl, { owner: fl.owner, pop: load.pop, morale: 75, buildings: {}, queue: [], def: 0, dmg: {}, tier: 1 }); focusDirty(state);
+    const fc = faction(state, fl.owner);
+    pl.store = { ore: load.ore, crystal: load.crystal }; fc.ore += load.ore; fc.crystal += load.crystal;
     pl.alloc = { farm: 0.4, mine: 0.25, industry: 0.25, research: 0.1 };
     removeEmptyFleets(state);
     const f = faction(state, fl.owner); f.lastColony = pl.id;
-    message(state, fl.owner, 'msgColonized', { planet: pl.name }, { planetId: pl.id });
+    message(state, fl.owner, full ? 'msgColonizedFull' : 'msgColonized', { planet: pl.name, n: load.pop, ore: load.ore, crystal: load.crystal }, { planetId: pl.id });
     updateExploration(state, f);
     return true;
   }
@@ -1457,6 +1497,9 @@
             if (pl.ruin) completeDig(state, f, pl);
           } else if (q.kind === 'chamber') {
             if (pl.chamber && ST.Home) ST.Home.completeChamber(state, f, pl);
+          } else if (q.kind === 'tier') {
+            pl.tier = Math.min(D.TIER_MAX, tier(pl) + 1);
+            message(state, f.id, 'msgTierUp', { planet: pl.name, tier: pl.tier, n: D.tierCap(pl.tier) }, { planetId: pl.id, tierUp: pl.tier });
           } else if (q.kind === 'wonder') {
             state.wonders = state.wonders || {};
             state.wonders[q.id] = pl.id; pl.wonder = q.id;
@@ -1467,7 +1510,8 @@
             if (q.id === 'battery') pl.def = Math.min(maxDef(state, pl), pl.def + 40 * techMult(state, pl.owner).def);
             message(state, f.id, 'msgBuilt', { planet: pl.name, building: q.id, level: pl.buildings[q.id] }, { planetId: pl.id });
           } else {
-            addShipsToSystem(state, f.id, pl.systemId, q.id, 1);
+            const nf = addShipsToSystem(state, f.id, pl.systemId, q.id, 1);
+            if (q.load === 'full') nf.loaded = loadedOf(nf) + 1;
             if (f.id === 0 && q.id === 'battleship' && state.stats) state.stats.battleshipsBuilt++;
             message(state, f.id, 'msgShipBuilt', { planet: pl.name, ship: q.id }, { planetId: pl.id });
             if (ST.Home) ST.Home.onShipBuilt(state, f, pl, q.id);
@@ -1600,7 +1644,7 @@
     knownStrength, foodSupply, syncStores, transportInfo, storeCap, canColonize, planetVisible, tfx, perk, hasTech, invadeStrength, visiblePlanets, planetYield, factionTotals, tradeIncome, fleetPower, fleetSpeed, fleetRange, fleetStars, nextStarXp, fleetWear, failRisk, maintenanceAt, VET_XP, sensorRange, fleetShipCount,
     fleetArmed, ownedSystems, inRange, createFleet, addShipsToSystem, removeEmptyFleets, setDestination, etaTurns,
     splitFleet, mergeFleets, moveFleets, updateExploration, isVisible, isExplored, canAfford, reqMet, buildingOption,
-    shipOption, enqueue, dequeue, canQueueUp, queueUp, rush, rushCost, twoLanes, laneOf, lanes, laneHead, colonize, hostile, enemyArmedInSystem, invasionPossible, bombardPossible,
+    shipOption, tier, queuedTier, tierOption, tierPop, loadedOf, enqueue, dequeue, canQueueUp, queueUp, rush, rushCost, twoLanes, laneOf, lanes, laneHead, colonize, hostile, enemyArmedInSystem, invasionPossible, bombardPossible,
     invade, bombard, damageBuildings, damaged, repairCost, repair, DAMAGE_TURNS, ebl, checkElimination, adjustAttitude, setRelation, strength, aiConsider, propose, answerProposal, message,
     processEconomy, recordHistory, score, checkVictory, queuedLevel,
   };

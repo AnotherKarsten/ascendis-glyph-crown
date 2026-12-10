@@ -901,7 +901,7 @@
     // Statuszeile unten
     ctx.font = '600 11px "Segoe UI", system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
     let status = '';
-    if (q0) status = `${ST.T('underConstruction')}: ${q0.kind === 'building' ? ST.bName(q0.id, q0.level) : q0.kind === 'wonder' ? ST.T('w_' + q0.id) : q0.kind === 'dig' ? ST.T('digItem', { n: q0.level }) : q0.kind === 'chamber' ? ST.T('chamberItem', { n: q0.level }) : ST.T('s_' + q0.id)} · ${Math.round(prog * 100)} %`;
+    if (q0) status = `${ST.T('underConstruction')}: ${q0.kind === 'building' ? ST.bName(q0.id, q0.level) : q0.kind === 'wonder' ? ST.T('w_' + q0.id) : q0.kind === 'dig' ? ST.T('digItem', { n: q0.level }) : q0.kind === 'chamber' ? ST.T('chamberItem', { n: q0.level }) : q0.kind === 'tier' ? ST.T('tierItem', { name: ST.T('tierName' + q0.level) }) : q0.kind === 'project' ? ST.T('pj_' + q0.id) : ST.T('s_' + q0.id)} · ${Math.round(prog * 100)} %`;
     if (status) {
       const w = ctx.measureText(status).width + 16;
       ctx.fillStyle = 'rgba(6,10,20,0.75)'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(8, H - 26, w, 18, 9) : ctx.rect(8, H - 26, w, 18); ctx.fill();

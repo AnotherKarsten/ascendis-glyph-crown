@@ -1097,7 +1097,7 @@
     openBuildingDetail: 'View building in detail', openShipDetail: 'View ship in 3D', researchSwitched: 'Research switched: {b} level {n}',
   });
   Object.assign(de, {
-    ownStrategy: 'Deine Strategie', tipStrategy: 'Wie bei den KI-Völkern gibt jede Strategie eine dauerhafte Stärke.', strat_none: 'Ausgeglichen (keine Stärke)',
+    ownStrategy: 'Deine Strategie', tipStrategy: 'Jede Strategie gibt eine dauerhafte Stärke.', strat_none: 'Ausgeglichen (keine Stärke)',
     stratDesc_none: 'Ohne Strategie spielst du ohne Sonderstärke. Gut zum Kennenlernen.',
     stratDesc_industrialist: 'Für alle, die viel bauen wollen: mehr Gebäude, Schiffe und Projekte in kürzerer Zeit.',
     stratDesc_technologist: 'Für Forscher: schneller durch den Forschungsbaum und früher an neue Schiffe und Gebäude.',
@@ -1107,7 +1107,7 @@
     yourStrategy: 'Deine Strategie: {s}. {perk}. {weak}.', yourStrategyNone: 'Du spielst ausgeglichen, ohne Sonderstärke.',
   });
   Object.assign(en, {
-    ownStrategy: 'Your strategy', tipStrategy: 'As with the AI empires, every strategy gives a permanent strength.', strat_none: 'Balanced (no strength)',
+    ownStrategy: 'Your strategy', tipStrategy: 'Every strategy gives a permanent strength.', strat_none: 'Balanced (no strength)',
     stratDesc_none: 'Without a strategy you play without a special strength. Good for learning the game.',
     stratDesc_industrialist: 'For builders: more buildings, ships and projects in less time.',
     stratDesc_technologist: 'For researchers: faster through the research tree and earlier access to new ships and buildings.',
@@ -1140,21 +1140,21 @@
   });
   Object.assign(de, {
     psStore: '{n}/{c}', psTipStore: '<br><br><b>Lager auf diesem Planeten: {n} von {c}</b> (ganzes Reich: {all})<br>Ist das Lager voll, geht der Überschuss automatisch an Welten mit Platz. Verloren geht nur, was im ganzen Reich keinen Platz hat. Eine Lagerhalle vergrößert das Lager.<br>Rohstoffe liegen dort, wo sie gefördert werden. Fehlt hier etwas für einen Auftrag, holen Frachter es automatisch von deinen anderen Welten. {inst}',
-    psDelay: 'Das dauert hier 1 Runde. Ein Raumhafen auf diesem Planeten oder die Erfindung Logistiknetz liefern sofort.', psInstant: 'Hier wird sofort geliefert (Raumhafen oder Logistiknetz).',
-    transitDelay: '+1 Runde Transport', transitInstant: 'Lieferung sofort', transitOnWay: 'Material unterwegs',
-    tipTransitDelay: 'Auf diesem Planeten liegt nicht genug Erz oder Kristall. Frachter bringen den Rest automatisch von deinen anderen Welten, das dauert 1 Runde. Mit Raumhafen hier oder der Erfindung Logistiknetz geht es sofort.',
+    psDelay: 'Das dauert hier 3 Runden. Ein Raumhafen auf diesem Planeten oder die Erfindung Logistiknetz liefern sofort.', psInstant: 'Hier wird sofort geliefert (Raumhafen oder Logistiknetz).',
+    transitDelay: '+3 Runden Transport', transitInstant: 'Lieferung sofort', transitOnWay: 'Material unterwegs',
+    tipTransitDelay: 'Auf diesem Planeten liegt nicht genug Erz oder Kristall. Frachter bringen den Rest automatisch von deinen anderen Welten, das dauert 3 Runden. Mit Raumhafen hier oder der Erfindung Logistiknetz geht es sofort.',
     tipTransitInstant: 'Material fehlt hier, wird aber sofort von deinen anderen Welten geliefert (Raumhafen oder Logistiknetz).',
     tipStoreAll: 'Die Zahl ist die Summe aller Planetenlager. Was auf welchem Planeten liegt, zeigt die Kopfleiste im Planetenfenster.',
-    tc_logistics: 'Logistiknetz', tcw_logistics: 'Automatische Frachterlinien verbinden alle deine Welten. Fehlendes Erz und Kristall werden sofort geliefert, ohne eine Runde Wartezeit.',
+    tc_logistics: 'Logistiknetz', tcw_logistics: 'Automatische Frachterlinien verbinden alle deine Welten. Fehlendes Erz und Kristall werden sofort geliefert, ohne Wartezeit.',
   });
   Object.assign(en, {
     psStore: '{n}/{c}', psTipStore: '<br><br><b>Stock on this planet: {n} of {c}</b> (whole empire: {all})<br>When the stock is full, the surplus goes automatically to worlds with room. Only what has no room anywhere in the empire is lost. A depot enlarges the stock.<br>Resources stay where they are mined. If something is missing here for an order, freighters bring it automatically from your other worlds. {inst}',
-    psDelay: 'Here that takes 1 turn. A spaceport on this planet or the Logistics network invention deliver instantly.', psInstant: 'Delivery here is instant (spaceport or logistics network).',
-    transitDelay: '+1 turn transport', transitInstant: 'Instant delivery', transitOnWay: 'Material on its way',
-    tipTransitDelay: 'This planet does not have enough ore or crystal. Freighters bring the rest automatically from your other worlds, which takes 1 turn. With a spaceport here or the Logistics network invention it is instant.',
+    psDelay: 'Here that takes 3 turns. A spaceport on this planet or the Logistics network invention deliver instantly.', psInstant: 'Delivery here is instant (spaceport or logistics network).',
+    transitDelay: '+3 turns transport', transitInstant: 'Instant delivery', transitOnWay: 'Material on its way',
+    tipTransitDelay: 'This planet does not have enough ore or crystal. Freighters bring the rest automatically from your other worlds, which takes 3 turns. With a spaceport here or the Logistics network invention it is instant.',
     tipTransitInstant: 'Material is missing here but is delivered instantly from your other worlds (spaceport or logistics network).',
     tipStoreAll: 'This is the sum of all planet stocks. The header in the planet window shows what lies on which planet.',
-    tc_logistics: 'Logistics network', tcw_logistics: 'Automatic freighter lines connect all your worlds. Missing ore and crystal are delivered instantly, without waiting a turn.',
+    tc_logistics: 'Logistics network', tcw_logistics: 'Automatic freighter lines connect all your worlds. Missing ore and crystal are delivered instantly, without waiting.',
   });
   Object.assign(de, {
     b_depot: 'Lagerhalle', bd_depot: 'Größeres Lager für Erz und Kristall', bw_depot: 'Silos, Bunker und Containerplätze. Jede Stufe nimmt so viel auf wie das Grundlager des Planeten. Wichtig für Bergbauwelten und große Bauvorhaben.',
@@ -2991,7 +2991,7 @@
     stanceExpl_attack: 'Die Flotte kämpft. Im eigenen System steht sie nah am Planeten: Flotte und Planetenabwehr kämpfen ab Runde 1 zusammen, der Planetenschild deckt die Schiffe etwas. Dafür gerät auch der Planet sofort unter Feuer.',
     stanceExpl_outpost: 'Die Flotte kämpft. Im eigenen System fängt sie Angreifer weit draußen ab: Feuervorteil in den ersten zwei Runden und der Planet bleibt verschont, die Abwehr greift aber erst ab Runde 4 ein.',
     stanceExpl_evade: 'Die Flotte greift selbst nicht an und versucht, Kämpfen auszuweichen. Gut für Kolonie-, Fracht- und Spähschiffe.',
-    postureMine_orbit: 'Nah am Planeten: Abwehr hilft ab Runde 1, Planet wird mit beschossen', postureMine_outpost: 'Weit draußen: Abfangvorteil, Planet geschont, Abwehr erst ab Runde {n}',
+    postureMine_orbit: 'Nah am Planeten: Abwehr hilft ab Runde 1, Treffer beschädigen Gebäude', postureMine_outpost: 'Weit draußen: Abfangvorteil, Planet geschont, Abwehr erst ab Runde {n}',
     postureFoe_orbit: 'Gegner steht im Orbit: Flotte und Planet kämpfen gemeinsam', postureFoe_outpost: 'Gegner fängt als Vorposten ab: Planet erst ab Runde {n} in Reichweite',
     planetJoins: 'Außer Reichweite · greift ab Runde {n} ein',
     chaseNone: 'Kein Verfolger: Rückzug sicher', chaseSafe: 'Rückzug sicher: ihr {f} Lj, Verfolger {c} Lj', chaseDanger: 'Verfolgung droht: ihr {f} Lj, Verfolger {c} Lj',
@@ -3030,7 +3030,7 @@
     stanceExpl_attack: 'The fleet fights. In your own system it stays close to the planet: fleet and planet defence fight together from round 1 and the planet shield covers the ships a little. But the planet comes under fire right away.',
     stanceExpl_outpost: 'The fleet fights. In your own system it intercepts attackers far out: fire bonus in the first two rounds and the planet is spared, but the defence only joins from round 4.',
     stanceExpl_evade: 'The fleet does not attack and tries to avoid battles. Good for colony, cargo and scout ships.',
-    postureMine_orbit: 'Close to the planet: defence helps from round 1, planet is targeted too', postureMine_outpost: 'Far out: intercept bonus, planet spared, defence only from round {n}',
+    postureMine_orbit: 'Close to the planet: defence helps from round 1, hits damage buildings', postureMine_outpost: 'Far out: intercept bonus, planet spared, defence only from round {n}',
     postureFoe_orbit: 'Enemy holds orbit: fleet and planet fight together', postureFoe_outpost: 'Enemy intercepts as outpost: planet in range only from round {n}',
     planetJoins: 'Out of range · joins in round {n}',
     chaseNone: 'No pursuer: retreat is safe', chaseSafe: 'Retreat safe: you {f} ly, pursuer {c} ly', chaseDanger: 'Pursuit likely: you {f} ly, pursuer {c} ly',
@@ -3501,6 +3501,7 @@
   // ---------- Einstieg: Kurzstart, Tipps zur rechten Zeit, Pfad „Nächster Schritt“ ----------
   Object.assign(de, {
     tut_welcome: 'Willkommen, Kommandant. Tessa Kade hier. Wir kennen uns seit der Flottenakademie und seit diesem einen Übungsflug, über den wir beide nicht reden. Also bleiben wir beim Du. Wir haben eine einzige Welt, einen Späher, zwei alte Jäger und eine Stadt voller Leute, die nachts zu den Sternen schauen. Ich zeige dir nur das Nötigste, den Rest, wenn es dran ist.',
+    tut_sysview: 'Jetzt ein Kniff, den man leicht übersieht: <b>Doppelklick</b> auf der Karte auf unser Heimatsystem. Es zoomt groß auf, mit Verkehr und Flotten, und rechts bleibt alles bedienbar. Probier es aus! Zurück geht es mit einem Klick daneben oder Esc.',
     tut_planet: 'Rechts siehst du unsere <b>Heimatwelt</b>. Hierher kommst du immer zurück: Klick auf der Karte auf die Welt, oder oben auf das <b>Haus</b> und dann in der Liste auf ihren Namen. Weiter unten teilst du mit den Reglern die Leute ein.',
     tut_build: 'Ohne Bauauftrag verpuffen die Industriepunkte. Oben in jeder Planetenansicht liegen drei Reiter. Klick auf <b>Bauwerke</b> und dann auf ein <b>Tiefbohrwerk</b> oder <b>Hydrokulturen</b>. Schiffe baust du im Reiter <b>Werft</b>.',
     tut_scout: 'Unser <b>Späher</b> ist schon ausgewählt. Klick rechts auf <b>Flotte losschicken</b> und dann auf einen Lichtpunkt in der Nähe. Ein Rechtsklick auf die Karte geht auch.',
@@ -3546,6 +3547,7 @@
   });
   Object.assign(en, {
     tut_welcome: 'Welcome, Commander. Tessa Kade here. We go back to the fleet academy, and to that one training flight neither of us talks about. So let us keep it informal. We have a single world, a scout, two old fighters and a city full of people who look up at the stars at night. I will show you only the essentials now and explain the rest when it matters.',
+    tut_sysview: 'Now a trick that is easy to miss: <b>double-click</b> our home system on the map. It zooms in, with traffic and fleets, and the panel on the right stays usable. Try it! Click outside or press Esc to go back.',
     tut_planet: 'On the right is our <b>homeworld</b>. You can always get back here: click the world on the map, or the <b>house</b> at the top and then its name in the list. Further down, the sliders assign the people.',
     tut_build: 'Without a build order, industry points go to waste. Every planet view has three tabs at the top. Click <b>Buildings</b> and then a <b>Deep Drill</b> or <b>Hydroponics</b>. Ships are built in the <b>Shipyard</b> tab.',
     tut_scout: 'Our <b>scout</b> is already selected. Click <b>Send fleet</b> on the right and then a point of light nearby. Right-clicking the map works too.',
@@ -3669,6 +3671,66 @@
     cr11: 'Yesterday you were drinking vending machine coffee in the hangar. Today a whole city kneels before you. He would have been proud. If you need an admiral: I happen to be free.',
     crAfter: 'Turn 1 · You rule {planet}',
     tut_welcomeP: 'Regent … no, I will stick with Commander, easier to get used to. Admiral Kade reporting for duty. We have one world, a scout, our two old fighters and a city that stayed up all night to see you. I will show you only the essentials now and the rest when it matters.',
+  });
+  Object.assign(de, {
+    tierName1: 'Siedlung', tierName2: 'Kolonie', tierName3: 'Stadtwelt', tierName4: 'Kernwelt',
+    tierItem: 'Ausbau zur {name}', tierUpBtn: '{name}', tierWaitTip: 'Diese Gebäude sind auf der höchsten Stufe, die eine {name} erlaubt: {list}. Der Ausbau des Planeten rechts hebt die Grenze.', tierRunning: 'Ausbau läuft',
+    tierSub: 'Gebäude bis Stufe {n}', tierSubTip: 'Gebäude bis Stufe {n} · Platz +{r} %', tierNext: '{name} ab {n} Mio.',
+    tierWaitOne: '1 Gebäude am Limit', tierWait: '{n} Gebäude am Limit',
+    tierUpTip: 'Ausbau zur {name}: Gebäude bis Stufe {n}, +10 % Platz.', tierPopTip: 'Für den Ausbau braucht der Planet {n} Mio. Einwohner.',
+    tipTierNeed: 'Stufe {lvl} braucht einen Planeten der Stufe {name}. Baue den Planeten oben im Reiter aus.',
+    tierHelp: 'Planetenstufen: Siedlung, Kolonie, Stadtwelt, Kernwelt. Jede Stufe erlaubt Gebäude eine Stufe höher und gibt 10 % mehr Platz. Der Ausbau kostet Industrie und Rohstoffe und braucht genug Einwohner (kleine Welten brauchen nur einen Anteil ihres Platzes). Bis das Reich fünf Welten hat, gibt es das nächste Kolonieschiff erst, wenn die jüngste Kolonie zur Kolonie ausgebaut ist.',
+    msgTierUp: '{planet} ist jetzt eine {tierN}: Gebäude bis Stufe {n}.',
+    mTierBadge: 'Planet ausgebaut', mTierKicker: '{planet} · Planetenstufe {n}', mTierTitle: '{planet} wird {name}',
+    mTierLead2: 'Aus dem Lager der ersten Siedler ist ein richtiger Ort geworden: Straßen, ein Markt, abends brennt Licht. {planet} trägt jetzt den Namen Kolonie.',
+    mTierLead3: 'Die Städte auf {planet} wachsen zusammen. Über dem Äquator schließt sich ein Ring aus Docks und Lagern.',
+    mTierLead4: '{planet} ist ein Herz des Reiches. Aufzüge tragen Fracht in den Orbit, und die Lichter der Städte sieht man bis ins Nachbarsystem.',
+    mTierCap: 'Gebäude bis', mTierCapV: 'Stufe {n}', mTierRoom: 'Platz',
+    mTierNextTitle: 'Was als Nächstes kommt', mTierNext: 'Die {name} braucht {n} Mio. Einwohner und erlaubt Gebäude bis Stufe {cap}.', mTierMaxed: 'Höchste Planetenstufe erreicht.', mTierGo: 'Zum Bauen',
+    loadLbl: 'Ladung', loadLight: 'Leicht', loadFull: 'Voll',
+    loadTip_light: 'Leicht: {n} Mio. Siedler, normales Tempo. Die Siedler kommen von dieser Welt.',
+    loadTip_full: 'Voll: {n} Mio. Siedler, dazu {ore} Erz und {crystal} Kristall als Startvorrat. Das Schiff ist {sp} % langsamer. Die Siedler kommen von dieser Welt.',
+    loadPopShort: 'Braucht {n} Mio.', loadPopTip: 'Die Siedler kommen von dieser Welt, und mindestens 1 Mio. muss bleiben: hier leben noch zu wenige ({n} Mio. nötig).',
+    msgColonizedFull: '{planet} wurde besiedelt: {n} Mio. Siedler und ein Startvorrat von {ore} Erz und {crystal} Kristall.',
+    cwShort_grow: '{name} nötig', cwTip_grow: 'Das nächste Kolonieschiff kommt, wenn {planet} zur Kolonie ausgebaut ist (braucht {need} Mio. Einwohner, jetzt {pop}). Bis das Reich fünf Welten hat, braucht jede neue Welt erst diesen Ausbau.',
+    msgDamagedPop: 'Beim Gefecht um {planet} wurden Gebäude beschädigt ({list}), {n} Mio. Einwohner kamen ums Leben.',
+    mDmgPop: '{n} Mio. Einwohner kamen ums Leben.',
+    repPlanetHit: '{planet}: {t} Treffer durch den Schild, {n} Gebäude beschädigt.', repPlanetHitPop: '{planet}: {t} Treffer durch den Schild, {n} Gebäude beschädigt, {p} Mio. Einwohner verloren.',
+  });
+  Object.assign(en, {
+    tierName1: 'Settlement', tierName2: 'Colony', tierName3: 'City world', tierName4: 'Core world',
+    tierItem: 'Upgrade to {name}', tierUpBtn: '{name}', tierWaitTip: 'These buildings are at the highest level a {name} allows: {list}. Upgrading the planet (right) lifts the limit.', tierRunning: 'Upgrade under way',
+    tierSub: 'Buildings up to level {n}', tierSubTip: 'Buildings up to level {n} · room +{r} %', tierNext: '{name} from {n} M',
+    tierWaitOne: '1 building at the limit', tierWait: '{n} buildings at the limit',
+    tierUpTip: 'Upgrade to {name}: buildings up to level {n}, +10 % room.', tierPopTip: 'The upgrade needs {n} M inhabitants on this planet.',
+    tipTierNeed: 'Level {lvl} needs a planet of level {name}. Upgrade the planet at the top of this tab.',
+    tierHelp: 'Planet levels: settlement, colony, city world, core world. Each level allows buildings one level higher and gives 10 % more room. The upgrade costs industry and resources and needs enough inhabitants (small worlds only need a share of their room). Until the empire has five worlds, the next colony ship only comes once the newest colony has been upgraded to a colony.',
+    msgTierUp: '{planet} is now a {tierN}: buildings up to level {n}.',
+    mTierBadge: 'Planet upgraded', mTierKicker: '{planet} · planet level {n}', mTierTitle: '{planet} becomes a {name}',
+    mTierLead2: 'The first settlers’ camp has become a real place: streets, a market, lights in the evening. {planet} is now called a colony.',
+    mTierLead3: 'The cities of {planet} grow together. Above the equator a ring of docks and stores closes.',
+    mTierLead4: '{planet} is a heart of the empire. Elevators carry freight into orbit, and the city lights can be seen from the next system.',
+    mTierCap: 'Buildings up to', mTierCapV: 'level {n}', mTierRoom: 'Room',
+    mTierNextTitle: 'What comes next', mTierNext: 'The {name} needs {n} M inhabitants and allows buildings up to level {cap}.', mTierMaxed: 'Highest planet level reached.', mTierGo: 'To building',
+    loadLbl: 'Cargo', loadLight: 'Light', loadFull: 'Full',
+    loadTip_light: 'Light: {n} M settlers, normal speed. The settlers come from this world.',
+    loadTip_full: 'Full: {n} M settlers plus {ore} ore and {crystal} crystal as starting stock. The ship is {sp} % slower. The settlers come from this world.',
+    loadPopShort: 'Needs {n} M', loadPopTip: 'The settlers come from this world and at least 1 M must stay: too few people live here ({n} M needed).',
+    msgColonizedFull: '{planet} settled: {n} M settlers and a starting stock of {ore} ore and {crystal} crystal.',
+    cwShort_grow: '{name} needed', cwTip_grow: 'The next colony ship comes once {planet} has been upgraded to a colony (needs {need} M inhabitants, now {pop}). Until the empire has five worlds every new world needs this upgrade first.',
+    msgDamagedPop: '{planet}: buildings damaged in battle ({list}), {n} M inhabitants died.',
+    mDmgPop: '{n} M inhabitants died.',
+    repPlanetHit: '{planet}: {t} hits through the shield, {n} buildings damaged.', repPlanetHitPop: '{planet}: {t} hits through the shield, {n} buildings damaged, {p} M inhabitants lost.',
+  });
+  Object.assign(de, {
+    svOpen: 'System', svOpenTip: 'Das System auf der Karte groß aufzoomen: Planeten, Verkehr und Flotten. Geht auch per Doppelklick.',
+    svPlanets: '{n} Planeten', svPlanetsOne: '1 Planet', svHint: 'Klick daneben oder Esc: zurück', svToMap: 'Zur Karte', svDblTip: 'Doppelklick: System groß ansehen', svCloseTip: 'Zurück zur ganzen Karte (Esc, Mausrad oder Klick neben das System)',
+    svFree: 'frei, besiedelbar',
+  });
+  Object.assign(en, {
+    svOpen: 'System', svOpenTip: 'Zoom into the system on the map: planets, traffic and fleets. Double-click works too.',
+    svPlanets: '{n} planets', svPlanetsOne: '1 planet', svHint: 'Click outside or Esc: back', svToMap: 'To the map', svDblTip: 'Double-click: view the system up close', svCloseTip: 'Back to the full map (Esc, mouse wheel or click outside the system)',
+    svFree: 'free, can be settled',
   });
   // Anzeigename eines Bauwerks auf einer Stufe: die Werft heißt je Stufe Montagedock, Kreuzerhalle, Großwerft
   function bName(b, l) { return b === 'shipyard' ? T('yardName' + Math.min(3, Math.max(1, l || 1))) : T('b_' + b); }

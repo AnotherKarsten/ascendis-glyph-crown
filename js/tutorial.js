@@ -9,6 +9,7 @@
   const STEPS = [
     { id: 'welcome', manual: true },
     { id: 'planet', manual: true, hl: '#side, .nav-home', before: () => { ST.UI.planetTab = 'overview'; openHome(); } },
+    { id: 'sysview', hl: '#map, .sys-star.sv-open', before: () => { ST.UI.planetTab = 'overview'; openHome(); }, done: () => !!ST.Tutorial.flags.sysview },
     { id: 'build', hl: '.ptab[data-tab=build], [data-action=build][data-b=mine], [data-action=build][data-b=farm]', before: () => { ST.UI.planetTab = 'overview'; openHome(); }, done: s => { const h = s.planets[s.factions[0].home]; return h && h.queue.length > 0; } },
     { id: 'research', hl: '#btn-research', before: () => ST.UI.closeModal(), done: s => ST.Tutorial.flags.research },
     { id: 'researchPick', manual: true, hl: '.tree' },

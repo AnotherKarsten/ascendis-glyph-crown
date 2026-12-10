@@ -81,7 +81,7 @@
   // Kampfgeräusche klar darüber (Mischung etwa −24 LUFS, Musik ist im Kampf aus), Jingles einheitlich um −22 LUFS (kurzzeitig),
   // Bedienklänge leise, Alarm und eingehende Nachrichten deutlich hörbar.
   const SFX_LVL = { click: 2.2, select: 1.4, endturn: 0.63, research: 1.33, laser: 10, torpedo: 2, hit: 3.6, explosion: 1.8,
-    shieldhit: 6, incoming: 1.9, tip: 1.6, pursuit: 2.5, alarm: 3.4 };
+    shieldhit: 6, incoming: 1.9, tip: 1.6, pursuit: 2.5, alarm: 3.4, knell: 1.6 };
   const JINGLE_LVL = { research: 1.75, discovery: 1.85, milestone: 1.9, colony: 7, rank: 1.1, launch: 1.15, victory: 1.2, defeat: 1.3,
     breaking: 0.8, window: 0.85 };
   // Stimmungen klingen unterschiedlich dicht; so bleibt die Musik in allen Lagen gleich laut
@@ -543,7 +543,7 @@
     const ctx = A.ctx, t = ctx.currentTime, bus = levelBus(SFX_LVL[name]), rv = A.reverb;
     const pan = opts.pan;
     // Auffällige Effekte: Hintergrundmusik kurz leiser, danach wieder einblenden (nicht während eines Jingles oder einer Sendung)
-    const DUCK = { fanfare: 1.8, research: 1.5, pursuit: 1.6 };
+    const DUCK = { fanfare: 1.8, research: 1.5, pursuit: 1.6, knell: 4.2 };
     if (DUCK[name] && !A.hold && !(A.jingleEnd > t + DUCK[name])) duck(t, DUCK[name], 0.1);
     switch (name) {
       // Bedienung: gedämpftes Tippen statt Piepton
@@ -551,6 +551,14 @@
       case 'select': voice('triangle', 587, t, 0.03, 0.08, { release: 0.12, cutoff: 2200, bus }); voice('triangle', 880, t + 0.05, 0.03, 0.06, { release: 0.16, cutoff: 2600, bus, send: rv }); noiseHit(t, 0.015, 0.06, 3500, 'bandpass', bus); break;
       case 'build': [523, 659, 784].forEach((f, i) => { voice('sine', f, t + i * 0.06, 0.02, 0.1, { release: 0.35, bus, send: rv }); voice('sine', f * 4, t + i * 0.06, 0.01, 0.02, { release: 0.08, bus }); }); break;
       case 'error': voice('triangle', 247, t, 0.07, 0.11, { release: 0.08, cutoff: 1000, bus }); voice('triangle', 196, t + 0.1, 0.1, 0.11, { release: 0.12, cutoff: 900, bus }); break;
+      // Totenglocke: schwer, tief, mit kleiner Terz im Klang (traurig), langer Nachhall
+      case 'knell': {
+        const f0 = 98;
+        [[0.5, 0.55, 7], [1, 1, 6], [1.19, 0.5, 4.5], [1.5, 0.3, 3.5], [2, 0.42, 3], [2.52, 0.18, 2.2], [3, 0.12, 1.6], [4.2, 0.06, 1.1]].forEach(([m, g, l]) =>
+          voice('sine', f0 * m, t, 0.01, 0.17 * g, { attack: 0.004, release: l, bus, send: rv }));
+        noiseHit(t, 0.09, 0.12, 900, 'lowpass', bus); kick(t, 0.5, bus, 70, 40, 0.6);
+        break;
+      }
       case 'endturn': voice('sine', 392, t, 0.2, 0.13, { release: 0.6, bus, send: rv }); voice('sine', 523, t + 0.12, 0.3, 0.11, { release: 0.8, bus, send: rv }); noiseHit(t, 0.6, 0.02, 1800, 'bandpass', bus, { attack: 0.25, sweep: 600, send: rv }); break;
       case 'research': bell(midi(72), t, 0.8, 0.09, bus, rv); bell(midi(76), t + 0.09, 0.8, 0.08, bus, rv); bell(midi(79), t + 0.18, 0.9, 0.08, bus, rv); bell(midi(84), t + 0.27, 1.4, 0.07, bus, rv); break;
       case 'fanfare': [[523, 0], [659, 0.15], [784, 0.3], [1047, 0.45], [784, 0.6], [1047, 0.75]].forEach(([f, d]) => {

@@ -145,9 +145,13 @@
     return list;
   }
 
+  // Völker, die lieber ihre Welten ausbauen als neue zu gründen
+  const BUILDERS = ['industrialist', 'technologist', 'ecologist'];
   function planQueue(state, f, pl, atWar) {
     const tryB = id => G.enqueue(state, pl, 'building', id);
-    const tryS = id => G.enqueue(state, pl, 'ship', id);
+    // Kolonieschiff-Ladung: große Welten schicken volle Schiffe (mehr Siedler, Startvorrat), kleine leichte
+    const aiLoad = () => (pl.pop >= 8 || (trait(f, 'strategy', '') === 'expansionist' && pl.pop >= 5)) && f.ore > 160 ? 'full' : 'light';
+    const tryS = id => G.enqueue(state, pl, 'ship', id, id === 'colony' ? aiLoad() : undefined);
     const hasYard = G.bl(pl, 'shipyard') > 0;
     const pers = f.personality;
     let military = 0;
@@ -163,6 +167,17 @@
 
     // Kammer unter der Hauptstadt: früh ausgraben (dieselben Kosten und Regeln wie für den Spieler)
     if (pl.chamber && pl.chamber.stage < 3 && ST.Home && G.rand(state) < 0.6) { const c = ST.Home.chamberOption(state, pl); if (c && c.possible && c.affordable && G.enqueue(state, pl, 'chamber', 'chamber')) return; }
+    // Planetenausbau (gleiche Kosten und Regeln wie für den Spieler): wenn Grundbauten an der Stufengrenze stehen
+    // oder die jüngste Kolonie für das nächste Kolonieschiff ausgebaut sein muss
+    { const o = G.tierOption(state, pl);
+      if (o && o.possible && o.affordable) {
+        const cap = D.tierCap(G.queuedTier(pl)), atCap = ['farm', 'mine', 'factory', 'lab', 'shipyard'].some(b => G.queuedLevel(pl, b) >= cap && G.queuedLevel(pl, b) > 0);
+        const gate = f.lastColony === pl.id;
+        // Neigung nach Strategie: Aufbauvölker bauen früh aus, auch vor der Grenze; Expansionisten nur, wenn es sein muss
+        const builder = BUILDERS.includes(strat), expander = strat === 'expansionist';
+        const want = gate || (atCap && G.rand(state) < (expander ? 0.35 : 0.7)) || (builder && pl.pop >= o.pop * 1.3 && G.rand(state) < 0.3);
+        if (want && G.enqueue(state, pl, 'tier', 'tier')) { if (gate) pl.queue.unshift(pl.queue.pop()); return; }
+      } }
     // Ruinen ausgraben
     if (pl.ruin && pl.ruin.stage < 3 && G.rand(state) < 0.5) { const d = G.digOption(state, pl); if (d && d.possible && d.affordable && G.enqueue(state, pl, 'dig', 'dig')) return; }
     // Weltwunder: reiche, friedliche Planeten bauen gelegentlich eines
@@ -200,7 +215,10 @@
       const colonies = countShips(state, f.id, 'colony', true);
       const targets = colonyTargets(state, f).length;
       if (countShips(state, f.id, 'scout', true) < 1 + (state.turn < 30 ? 1 : 0) && state.systems.length > f.explored.length) { if (tryS('scout')) return; }
-      if (targets > colonies && colonies < (pers === 'expansive' ? 3 : 2) && pl.pop >= 3) { if (tryS('colony')) return; }
+      // Expansionisten halten mehr Kolonieschiffe bereit, Aufbauvölker siedeln nur von ausgebauten Welten aus
+      const colCap = (pers === 'expansive' ? 3 : 2) + (strat === 'expansionist' ? 1 : 0);
+      const colOk = BUILDERS.includes(strat) ? G.tier(pl) >= 3 || pl.home : pl.pop >= 3;
+      if (targets > colonies && colonies < colCap && pl.pop >= 3 && colOk) { if (tryS('colony')) return; }
       // Kunstwelt: reiche Völker bauen gelegentlich eine
       if (G.shipOption(state, pl, 'citadel').reqOk && countShips(state, f.id, 'citadel', true) < 1 && state.planets.filter(q => q.artificial && q.owner === f.id).length < 2 && f.ore > 400 && G.rand(state) < 0.15) { if (tryS('citadel')) return; }
       // Werft ausbauen, sobald erforschte große Schiffe hier noch nicht baubar sind (Heimatwelt und große Kernwelten)

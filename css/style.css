@@ -531,7 +531,7 @@ svg.i.big-rank { width: 56px; height: 56px; color: var(--gold); filter: drop-sha
 .modal.battle-modal { width: min(1100px, calc(100vw - 24px)); padding: 14px; }
 .battle-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 #round-lbl { color: var(--muted); font-variant-numeric: tabular-nums; }
-.battle-stage { height: min(56vh, 520px); border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
+.battle-stage { height: min(66vh, 620px); border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
 #battle-canvas { width: 100%; height: 100%; display: block; }
 .battle-controls { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
 .battle-controls select { height: var(--h-btn); }
@@ -2492,3 +2492,19 @@ body.prolog-out #topbar, body.prolog-out #side, body.prolog-out #end-turn-box { 
 .crown-modal .cr-dots i { width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,0.18); }
 .crown-modal .cr-dots i.on { background: #ffd27a; }
 #prolog-hud [hidden] { display: none !important; }
+
+/* Kolonieschiff-Ladung und Planetenstufe */
+.load-row { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; }
+.load-row .sub { white-space: nowrap; }
+.load-row .seg-btn { height: 24px; padding: 0 9px; font-size: 12px; white-space: nowrap; }
+.tier-strip > .grow > .ts-next { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tier-strip .cost { margin-top: 2px; }
+.tier-strip .ts-help { cursor: help; font-weight: 400; }
+
+/* Systemfenster */
+.sys-star.sv-open { border: 0; padding: 0; cursor: zoom-in; }
+.sys-star.sv-open:hover { filter: drop-shadow(0 0 10px var(--c)) brightness(1.2); }
+#sv-chip { position: absolute; left: 12px; top: 12px; z-index: 6; display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 6px 0 12px; white-space: nowrap; background: rgba(8,12,24,0.88); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 20px rgba(0,0,0,0.4); animation: svIn .3s ease-out; }
+#sv-chip .sub { display: inline-flex; align-items: center; gap: 6px; }
+@keyframes svIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+#tip .tip-foot { margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 6px; }

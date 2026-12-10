@@ -293,9 +293,15 @@
       }
     }
 
+    // Systemansicht: ein System ist groß aufgezoomt (wie im Prolog), die weite Karte tritt zurück
+    if (R.focus && ST.SysView) ST.SysView.step(state, t);
+    const foc = R.pro || R.focus;
+    // Die weite Karte blendet beim Hineinzoomen weich aus und beim Herauszoomen weich ein (Prolog: hart)
+    const wideA = !foc ? 1 : R.pro ? (foc.k > 1.25 ? 0 : 1) : Math.max(0, Math.min(1, (2.2 - foc.k) / 1.0)), wide = wideA > 0.01;
+    ctx.globalAlpha = wideA;
     // Reichweite der gewählten eigenen Flotte
     const selFleet = R.sel && R.sel.type === 'fleet' ? state.fleets.find(f => f.id === R.sel.id) : null;
-    if (selFleet && selFleet.owner === 0) {
+    if (wide && selFleet && selFleet.owner === 0) {
       const r = G.fleetRange(state, 0) * z;
       ctx.save();
       ctx.fillStyle = 'rgba(77,163,255,0.05)';
@@ -306,11 +312,11 @@
     }
 
     // Ziviler Verkehr zwischen eigenen bzw. bekannten Systemen (Atmosphäre, keine Spielwirkung)
-    drawTraffic(ctx, state, explored, z, t);
+    if (wide) drawTraffic(ctx, state, explored, z, t);
 
     // Flugbahnen
     for (const fl of state.fleets) {
-      if (fl.dest == null) continue;
+      if (fl.dest == null || !wide) continue;
       if (fl.owner !== 0 && !G.isVisible(state, 0, fl)) continue;
       const a = toScreen(fl.x, fl.y), b = toScreen(state.systems[fl.dest].x, state.systems[fl.dest].y);
       ctx.save();
@@ -323,7 +329,7 @@
     }
     // Zielvorschau
     const hovSys = R.hover && (R.hover.type === 'system' ? R.hover.id : (R.hover.type === 'planet' || R.hover.type === 'idle') ? state.planets[R.hover.id].systemId : null);
-    if (selFleet && selFleet.owner === 0 && hovSys != null) {
+    if (wide && selFleet && selFleet.owner === 0 && hovSys != null) {
       const sys = state.systems[hovSys];
       const a = toScreen(selFleet.x, selFleet.y), b = toScreen(sys.x, sys.y);
       const ok = G.inRange(state, 0, sys);
@@ -339,17 +345,20 @@
     R.attnPos = []; R.planetPos = [];
     // Vergrößerte Systeme zuletzt zeichnen, damit sie über den Nachbarn liegen
     const sysOrder = state.systems.filter(q => !R.lens[q.id]).concat(state.systems.filter(q => R.lens[q.id]));
+    if (foc) sysOrder.sort((a, b) => (a.id === foc.sys) - (b.id === foc.sys));
     // Heimatwelt-Epoche: Sterne jenseits des bekannten Himmels bleiben dunkel
     const sky = ST.Home ? ST.Home.skySet(state, 0) : null, blindSky = ST.Home && !ST.Home.windowOpen(state.factions[0]);
     // Prolog: das Heimatsystem ist stark vergrößert, die übrigen Sterne bleiben verborgen, bis es wieder klein wird
     const pro = R.pro;
     for (const sys of sysOrder) {
       if (sky && !sky.has(sys.id)) continue;
-      if (pro && sys.id !== pro.sys && pro.k > 1.25) continue;
+      if (foc && sys.id !== foc.sys && !wide) continue;
+      ctx.globalAlpha = foc && sys.id !== foc.sys ? wideA : 1;
       const p = toScreen(sys.x, sys.y);
-      const pk = pro && sys.id === pro.sys ? pro.k : 1;
+      const pk = foc && sys.id === foc.sys ? foc.k : 1;
       if (p.x < -200 * pk || p.y < -200 * pk || p.x > R.w + 200 * pk || p.y > R.h + 200 * pk) continue;
-      const lens = lensOf(sys.id), sz = baseSz * lens * pk;
+      // In der Systemansicht weicht die Hover-Lupe des Systems sanft der festen Vergrößerung
+      const lens = R.focus && sys.id === R.focus.sys ? 1 + (lensOf(sys.id) - 1) * (1 - (R.focus.e || 0)) : lensOf(sys.id), sz = baseSz * lens * pk;
       const star = D.STAR_TYPES.find(s => s.id === sys.star);
       const known = explored.has(sys.id);
       const planets = G.visiblePlanets(state, 0, sys);
@@ -403,7 +412,7 @@
             ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1.5;
             ctx.beginPath(); ctx.arc(px, py, pr + 4, 0, Math.PI * 2); ctx.stroke();
           }
-          if (lens > 1.3 && z > 0.3 && !(pl.owner === 0 && !pl.queue.length)) label(ctx, px, py + pr + 9, pl.name, pl.owner != null ? shade(state.factions[pl.owner].color, 0.45) : '#aeb8cc', 'center', false, 10);
+          if (!foc && lens > 1.3 && z > 0.3 && !(pl.owner === 0 && !pl.queue.length)) label(ctx, px, py + pr + 9, pl.name, pl.owner != null ? shade(state.factions[pl.owner].color, 0.45) : '#aeb8cc', 'center', false, 10);
           // Ruinen: kleines violettes Zeichen
           if (pl.ruin && pl.ruin.stage < 3 && z > 0.45) {
             const a = 0.6 + 0.4 * Math.sin(t * 2.5 + pl.id);
@@ -434,19 +443,20 @@
             idle.push({ pl, px, py, pr });
           }
         });
+        if (R.focus && sys.id === R.focus.sys && ST.SysView) { R.focus.p = p; R.focus.sz = sz; ST.SysView.drawSystem(ctx, state, p, sz, t, planets); }
         if (pro && sys.id === pro.sys && ST.Prolog) { try { ST.Prolog.draw(ctx, state, p, sz, t, planets); } catch (e) { if (!R.proErr) { R.proErr = 1; console.error(e); } } }
       }
       // Auswahl / Hover: Eckklammern
       const isSel = R.sel && R.sel.type === 'system' && R.sel.id === sys.id;
       const isHov = R.hover && ((R.hover.type === 'system' && R.hover.id === sys.id) || ((R.hover.type === 'idle' || R.hover.type === 'planet') && state.planets[R.hover.id].systemId === sys.id));
-      if (isSel || isHov) brackets(ctx, p.x, p.y, (known ? outer : 18 * sz) + 10, isSel ? 'rgba(255,255,255,0.9)' : 'rgba(255,255,255,0.4)', isSel ? t : 0);
-      if (known && z > 0.42 && !pro) {
+      if ((isSel || isHov) && !(foc && foc.sys === sys.id)) brackets(ctx, p.x, p.y, (known ? outer : 18 * sz) + 10, isSel ? 'rgba(255,255,255,0.9)' : 'rgba(255,255,255,0.4)', isSel ? t : 0);
+      if (known && z > 0.42 && !foc) {
         const ownerIds = [...new Set(planets.filter(q => q.owner != null).map(q => q.owner))];
         const col = ownerIds.length ? state.factions[ownerIds[0]].color : null;
         label(ctx, p.x, p.y + outer + 10 + (lens > 1.3 ? 8 * sz : 0), sys.name, col ? shade(col, 0.35) : '#c9d3e6', 'center', !!col);
       }
       // Wartet auf Befehl: eigener Planet ohne Bauauftrag
-      if (known && idle.length) {
+      if (known && idle.length && !(foc && foc.sys === sys.id)) {
         const bx = p.x + outer * 0.75 + 6, by = p.y - outer * 0.75 - 6;
         drawAttention(ctx, bx, by, t, sys.id);
         // Namen der wartenden Planeten neben dem Symbol
@@ -459,6 +469,7 @@
       }
     }
 
+    ctx.globalAlpha = 1;
     // Flotten
     const groups = {};
     for (const fl of state.fleets) {
@@ -467,7 +478,9 @@
       (groups[k] = groups[k] || []).push(fl);
     }
     R.fleetPos = [];
-    if (pro) for (const k in groups) delete groups[k];
+    if (pro || !wide) for (const k in groups) delete groups[k];
+    if (R.focus && R.focus.p && ST.SysView) ST.SysView.drawFleets(ctx, state, t);
+    ctx.globalAlpha = wideA;
     for (const k in groups) {
       const list = groups[k];
       list.forEach((fl, i) => {
@@ -498,6 +511,7 @@
         R.fleetPos.push({ id: fl.id, x: px, y: py, r: s + 6 });
       });
     }
+    ctx.globalAlpha = 1;
 
     // Kometen
     R.nextComet -= dt;
@@ -706,6 +720,12 @@
     let bp = null, bpd = 1e9;
     for (const q of R.planetPos || []) { const d = Math.hypot(q.x - sx, q.y - sy); if (d <= q.r && d < bpd) { bpd = d; bp = q; } }
     if (bp) return { type: 'planet', id: bp.planetId };
+    // Systemansicht: außer dem großen System ist nichts anwählbar, der Stern selbst wählt das System
+    const foc = R.pro || R.focus;
+    if (foc && foc.k > 1.25) {
+      if (!R.focus || !R.focus.p) return null;
+      return Math.hypot(R.focus.p.x - sx, R.focus.p.y - sy) <= 8 * R.focus.sz + 6 ? { type: 'system', id: R.focus.sys } : null;
+    }
     let best = null, bd = 1e9;
     const sz = Math.sqrt(R.cam.zoom);
     const sky = ST.Home ? ST.Home.skySet(state, 0) : null;
@@ -721,5 +741,5 @@
 
   function flash(x, y) { R.effects.push({ x, y, t: 0, life: 1.2 }); }
 
-  ST.Render = { R, init, resize, draw, toScreen, toWorld, centerOn, glideTo, lensOf, clampCam, hitTest, drawPlanet, drawShipIcon, hexA, flash, mulberry, shade };
+  ST.Render = { R, init, resize, draw, toScreen, toWorld, centerOn, glideTo, lensOf, clampCam, hitTest, drawPlanet, drawShipIcon, drawStar, hexA, flash, mulberry, shade, brackets, badge };
 })();

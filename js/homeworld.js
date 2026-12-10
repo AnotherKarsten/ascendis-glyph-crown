@@ -13,7 +13,7 @@
   const FX = { rp: 0.3, growth: 0.1, colony: 0.2 };
   // Sehr ruhiger Start: Fenster ins All mit Sensorik 2 und einer Sternwarte (Sternendecke: schon Sensorik 1),
   // Kolonieschiff mit Planetentechnik 2, danach ein Kolonieschiff nach dem anderen, bis das Reich 5 Welten hat
-  const RULE = { winSensors: 2, winCeiling: 1, colonyLevel: 2, colonyPop: 3, colonyEra: 5, tasks: 3 };
+  const RULE = { winSensors: 2, winCeiling: 1, colonyLevel: 2, colonyTier: 2, colonyEra: 5, tasks: 3 };
 
   // ---------- Aufträge der Kammer ----------
   // Fünf Heimataufträge, je einer für Rüstung, Abwehr, Forschung, Industrie und Wachstum. Jeder bringt einen
@@ -375,7 +375,8 @@
     if (state.planets.filter(p => p.owner === f.id).length >= RULE.colonyEra) return null;
     if (state.fleets.some(fl => fl.owner === f.id && fl.ships.colony > 0) || state.planets.some(p => p.owner === f.id && p.queue.some(q => q.kind === 'ship' && q.id === 'colony'))) return { why: 'pending' };
     const c = f.lastColony != null ? state.planets[f.lastColony] : null;
-    if (c && c.owner === f.id && c.pop < RULE.colonyPop) return { why: 'grow', planet: c.name, pop: c.pop, need: RULE.colonyPop };
+    // Die jüngste Kolonie muss erst zur Kolonie (Stufe 2) ausgebaut sein
+    if (c && c.owner === f.id && G.tier(c) < RULE.colonyTier) return { why: 'grow', planet: c.name, pop: c.pop, need: G.tierPop(state, c, RULE.colonyTier), name: ST.T ? ST.T('tierName' + RULE.colonyTier) : '' };
     return null;
   }
   function tick(state) { for (const f of state.factions) if (f.alive) { grantColonyShip(state, f); checkTasks(state, f); if (windowReady(state, f)) openWindow(state, f, f.windowEarly ? 'ceiling' : 'sensors'); updateSky(state, f); stageCheck(state, f); } }

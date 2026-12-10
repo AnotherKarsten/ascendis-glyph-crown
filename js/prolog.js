@@ -240,9 +240,11 @@
         <div class="arr-foot"><span class="cr-dots">${CROWN.map(() => '<i></i>').join('')}</span><button class="btn primary cr-next"></button></div></div>`, 'event moment story locked');
       const bd = document.querySelector('#modal-root .modal-backdrop'); if (bd) bd.removeAttribute('data-action');
       const cv = m.querySelector('canvas.scene'), sub = m.querySelector('.cr-sub'), txt = m.querySelector('.cr-text'), nb = m.querySelector('.cr-next');
-      let step = -1, typer = null, full = '';
+      let step = -1, typer = null, full = '', knell = null;
       const show = () => {
         const c = CROWN[step], [name, role] = who(c.who);
+        // Die Glocke des Ratssaals schlägt nur beim Abschied, bis es weitergeht
+        clearInterval(knell); knell = null;
         cv.dataset.kind = step; delete cv.dataset.t0;
         sub.classList.toggle('narr', c.who === 'narr'); sub.classList.remove('in'); void sub.offsetWidth; sub.classList.add('in');
         m.querySelector('.cr-fig').innerHTML = fig(c.who);
@@ -255,7 +257,7 @@
         m.querySelector('.cr-badge').textContent = T(step < 3 ? 'crPalace' : 'crTitle');
         if (step === 8) ST.Audio.jingle('rank', true) || ST.Audio.sfx('fanfare');
         else if (step === 7) ST.Audio.jingle('discovery', true) || ST.Audio.sfx('research');
-        else if (step === 2) ST.Audio.sfx('endturn');
+        else if (step === 2) { ST.Audio.sfx('knell'); knell = setInterval(() => ST.Audio.sfx('knell'), 4200); }
         else ST.Audio.sfx('select');
       };
       const adv = () => {
@@ -264,7 +266,7 @@
         step++; show();
       };
       nb.onclick = adv; m.querySelector('.event-stage').onclick = adv;
-      UI().modalCleanup = () => { clearInterval(typer); P.crownNext = null; res(); };
+      UI().modalCleanup = () => { clearInterval(typer); clearInterval(knell); P.crownNext = null; res(); };
       P.crownNext = adv;
       adv();
     });

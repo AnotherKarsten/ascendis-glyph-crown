@@ -259,7 +259,7 @@
         <div class="sub">${T('planetType_' + p.type)} · ${p.owner != null ? T('popVal', { n: fmt(p.pop, 1) }) : T('size') + ' ' + p.size}</div></div>
       ${right}</li>`;
   }
-  function itemName(q) { return q.kind === 'building' ? (q.id === 'shipyard' ? ST.bName(q.id, q.level) : `${T('b_' + q.id)} ${q.level}`) : q.kind === 'wonder' ? T('w_' + q.id) : q.kind === 'dig' ? T('digItem', { n: q.level }) : q.kind === 'chamber' ? T('chamberItem', { n: q.level }) : q.kind === 'project' ? T('pj_' + q.id) : T('s_' + q.id); }
+  function itemName(q) { return q.kind === 'building' ? (q.id === 'shipyard' ? ST.bName(q.id, q.level) : `${T('b_' + q.id)} ${q.level}`) : q.kind === 'wonder' ? T('w_' + q.id) : q.kind === 'dig' ? T('digItem', { n: q.level }) : q.kind === 'chamber' ? T('chamberItem', { n: q.level }) : q.kind === 'tier' ? T('tierItem', { name: T('tierName' + q.level) }) : q.kind === 'project' ? T('pj_' + q.id) : T('s_' + q.id) + (q.load === 'full' ? ' · ' + T('loadFull') : ''); }
   // Kennzeichen eines Planeten: reich/arm, Neutronenstern, Kunstwelt, Seuche
   function planetTags(s, pl) {
     const t = [];
@@ -334,7 +334,7 @@
     // Nur Flotten ohne Befehl zählen als „noch zu senden“; Flotten mit Ziel werden als angenommen angezeigt
     const idle = own.filter(f => f.dest == null), moving = own.filter(f => f.dest != null);
     return `<div class="panel">${sideNav({ action: 'overview', label: T('tabOverview') }, sys.name)}
-      <div class="panel-head"><div><h2>${esc(sys.name)}</h2><div class="sub">${starTxt} · ${T('distance')} ${fmt(nearest)} ${T('ly')}</div>${discLine(s, sys.id) ? `<div class="sub disc-line ellipsis">${I('sensors')} ${discLine(s, sys.id)}</div>` : ''}</div></div>
+      <div class="panel-head"><div><h2>${esc(sys.name)}</h2><div class="sub">${starTxt} · ${T('distance')} ${fmt(nearest)} ${T('ly')}</div>${discLine(s, sys.id) ? `<div class="sub disc-line ellipsis">${I('sensors')} ${discLine(s, sys.id)}</div>` : ''}</div><button class="btn small fixed" data-action="system-view" data-id="${sys.id}" ${tip(T('svOpenTip'))}>${I('planets')} ${T('svOpen')}</button></div>
       <p class="hint">${I('info')} ${T('starDesc_' + sys.star)}</p>
       <h3>${I('planets')} ${T('planets')} <span class="count">${planets.length}</span></h3>
       <ul class="list">${planets.length ? planets.map(p => planetRow(s, p)).join('') : `<li class="empty">${T('noPlanets')}</li>`}</ul>
@@ -366,7 +366,7 @@
     const list = G.visiblePlanets(s, 0, sys);
     if (list.length < 2) return '';
     const star = (D.STAR_TYPES.find(x => x.id === sys.star) || {}).color || '#ffd27a';
-    return `<div class="sys-strip"><span class="sys-star" style="--c:${star}" ${tip(esc(sys.name))}></span>${list.map(p => {
+    return `<div class="sys-strip"><button class="sys-star sv-open" data-action="system-view" data-id="${sys.id}" style="--c:${star}" ${tip(`<b>${esc(sys.name)}</b><br>${T('svOpenTip')}`)}></button>${list.map(p => {
       const d = Math.round(18 + p.size * 2.6), col = p.owner != null ? s.factions[p.owner].color : 'transparent';
       return `<button class="sys-pl ${p === pl ? 'on' : ''}" data-action="select-planet" data-id="${p.id}" style="--o:${col}" ${tip(`<b>${esc(p.name)}</b><br>${T('planetType_' + p.type)}${p.owner != null ? ' · ' + esc(s.factions[p.owner].name) : ''}`)}>
         <canvas class="portrait" width="${d}" height="${d}" data-planet="${p.id}"></canvas><span class="ellipsis">${esc(p.name)}</span>${p.owner === 0 && !p.queue.length ? '<i class="dot-badge"></i>' : ''}</button>`;
@@ -386,7 +386,7 @@
       <canvas class="portrait big" width="120" height="120" data-planet="${pl.id}"></canvas>
       <div class="grow"><h2 class="ellipsis">${esc(pl.name)}</h2>
         <div class="sub">${T('planetType_' + pl.type)} · ${T('size')} ${pl.size} · ${T('maxPop', { n: fmt(G.maxPop(s, pl), 1) })}</div>
-        ${pl.owner != null ? `<div class="owner-line">${factionChip(s, pl.owner)}${pl.home ? `<span class="tag">${T('homeworld')}</span>` : ''}</div>` : ''}${planetTags(s, pl)}</div></div>
+        ${pl.owner != null ? `<div class="owner-line">${factionChip(s, pl.owner)}${pl.home ? `<span class="tag">${T('homeworld')}</span>` : ''}<span class="tag" ${tip(T('tierSubTip', { n: D.tierCap(G.tier(pl)), r: Math.round(D.TIER_ROOM * (G.tier(pl) - 1) * 100) }))}>${I('planets')} ${T('tierName' + G.tier(pl))}</span></div>` : ''}${planetTags(s, pl)}</div></div>
       <p class="hint">${I('info')} ${T('typeDesc_' + pl.type)}</p>`;
   }
   // Feste Kopfleiste eines eigenen Planeten: Zustand und Erträge pro Runde, mit Grenzen und Erklärungen im Tooltip
@@ -441,7 +441,7 @@
       return items.length ? items.map(({ item, i }) => {
         acc += (item.cost.ind - item.progress) / (item.kind === 'ship' ? shipQm : 1);
         const turns = Math.max(1, Math.ceil(acc / Math.max(0.1, y.industry)));
-        return `<li class="q-item">${I(item.kind === 'building' ? item.id : item.kind === 'wonder' ? 'wonder' : item.kind === 'dig' || item.kind === 'chamber' ? 'ruin' : item.kind === 'project' ? PROJ_ICON[item.id] : 'fleet', 'q-ico')}<div class="grow"><div class="q-top"><b class="ellipsis">${esc(itemName(item))}</b><span class="sub">${item.wait > 0 ? `<span class="tag transit" ${tip(T('tipTransitDelay'))}>${I('fleet')} ${T('transitOnWay')}</span> ` : ''}${T('turnsLeft', { n: Math.max(turns, item.wait > 0 ? 2 : 1) })}</span></div>
+        return `<li class="q-item">${I(item.kind === 'building' ? item.id : item.kind === 'wonder' ? 'wonder' : item.kind === 'dig' || item.kind === 'chamber' ? 'ruin' : item.kind === 'tier' ? 'planets' : item.kind === 'project' ? PROJ_ICON[item.id] : 'fleet', 'q-ico')}<div class="grow"><div class="q-top"><b class="ellipsis">${esc(itemName(item))}</b><span class="sub">${item.wait > 0 ? `<span class="tag transit" ${tip(T('tipTransitDelay'))}>${I('fleet')} ${T('transitOnWay')}</span> ` : ''}${T('turnsLeft', { n: Math.max(turns, item.wait > 0 ? item.wait + 1 : 1) })}</span></div>
         ${bar(item.progress / item.cost.ind)}</div>
         ${i !== first ? `<button class="icon-btn q-up" ${G.canQueueUp(pl, i) ? tip(T('queueUpTip')) : `disabled ${tip(T('queueUpBlocked'))}`} data-action="queue-up" data-id="${pl.id}" data-idx="${i}">${I('up')}</button>` : '<span class="q-up-gap"></span>'}
         <button class="icon-btn" ${tip(T('removeTip'))} data-action="dequeue" data-id="${pl.id}" data-idx="${i}">✕</button></li>`;
@@ -460,7 +460,7 @@
     let body;
     if (tab === 'build') {
       body = `${attn}${issueBanner(s, pl)}${q.length ? queueBlock : ''}
-      <div class="section">${I('factory')}<h3>${T('buildings')}</h3></div><ul class="list buildings">${(() => { const all = D.BUILDING_ORDER.filter(b => !D.BUILDINGS[b].neutron || G.isNeutron(s, pl) || G.bl(pl, b)); const HU = ST.HomeUI; return all.filter(b => !HU || HU.buildFilter(s, pl, b)).map(b => buildingRow(s, pl, b)).join('') + (HU ? HU.lockedLine(s, pl, all) : ''); })()}</ul>
+      <div class="section">${I('factory')}<h3>${T('buildings')}</h3></div>${tierStrip(s, pl)}<ul class="list buildings">${(() => { const all = D.BUILDING_ORDER.filter(b => !D.BUILDINGS[b].neutron || G.isNeutron(s, pl) || G.bl(pl, b)); const HU = ST.HomeUI; return all.filter(b => !HU || HU.buildFilter(s, pl, b)).map(b => buildingRow(s, pl, b)).join('') + (HU ? HU.lockedLine(s, pl, all) : ''); })()}</ul>
       <div class="section">${I('planetary')}<h3>${T('projects')}</h3></div><ul class="list buildings">${(() => { const all = Object.keys(D.PROJECTS), HU = ST.HomeUI; return all.filter(id => !HU || HU.buildFilter(s, pl, id, 'project')).map(id => projectRow(s, pl, id)).join('') + (HU ? HU.lockedLine(s, pl, all, 'project') : ''); })()}</ul>
       ${wonderCard(s, pl)}`;
     } else if (tab === 'ships') {
@@ -472,7 +472,7 @@
       body = `<div class="pv-wrap"><canvas class="planet-view" width="378" height="290" data-planet="${pl.id}"></canvas>
         <div class="pv-cap">${I('info')} ${T('pvHint')}</div></div>
       <div class="pv-meta"><div class="sub">${T('planetType_' + pl.type)} · ${T('size')} ${pl.size} · ${T('maxPop', { n: fmt(G.maxPop(s, pl), 1) })}</div>
-        <div class="owner-line">${factionChip(s, pl.owner)}${pl.home ? `<span class="tag">${T('homeworld')}</span>` : ''}</div>${planetTags(s, pl)}</div>
+        <div class="owner-line">${factionChip(s, pl.owner)}${pl.home ? `<span class="tag">${T('homeworld')}</span>` : ''}<span class="tag" ${tip(T('tierSubTip', { n: D.tierCap(G.tier(pl)), r: Math.round(D.TIER_ROOM * (G.tier(pl) - 1) * 100) }))}>${I('planets')} ${T('tierName' + G.tier(pl))}</span></div>${planetTags(s, pl)}</div>
       ${attn}${issueBanner(s, pl)}${q.length ? queueBlock : ''}
       ${ST.HomeUI ? ST.HomeUI.raidCard(s, pl) + ST.HomeUI.chamberCard(s, pl) + ST.HomeUI.tasksCard(s, pl) : ''}${ruinCard(s, pl)}
       <div class="section">${I('pop')}<h3>${T('workforce')}</h3><button class="btn small sec-link" data-action="alloc-reset" data-id="${pl.id}" ${tip(T('tipAllocReset'))}>↺ ${T('allocReset')}</button></div>${allocRows}
@@ -1312,6 +1312,7 @@
     terraform: { icon: 'planets', sound: 'colony', tone: 'm-terra' },
     launch: { icon: 'shipyard', sound: 'launch', tone: 'm-launch' },
     yardup: { icon: 'shipyard', sound: 'milestone', tone: 'm-launch' },
+    tierup: { icon: 'planets', sound: 'milestone', tone: 'm-launch' },
     focusup: { icon: 'goal', sound: 'milestone', tone: 'm-launch' },
     bombarded: { icon: 'weapons', sound: 'threat', tone: 'm-lost' },
     repelled: { icon: 'shield', sound: 'milestone', tone: 'm-conquest' },
@@ -1398,7 +1399,7 @@
       }
       case 'damaged':
         badge = T('mDmgBadge'); kicker = T('mDmgKicker'); title = T('mDmgHeadline', { planet: pname });
-        lead = T('mDmgLead', { planet: pname, name });
+        lead = T('mDmgLead', { planet: pname, name }) + (m.lost > 0 ? ' ' + T('mDmgPop', { n: fmt(m.lost, 1) }) : '');
         body = damageBox(s, pl, m.dmg) || `<p class="sub">${T('mDmgAllFixed')}</p>`;
         go = `<button class="btn primary" data-action="colony-go" data-id="${pl.id}">${I('planets')} ${T('mViewPlanet')}</button>`;
         break;
@@ -1418,6 +1419,19 @@
           <div class="why-box warn">${I('shield')}<div><b>${T('mThreatNextTitle')}</b><p>${T('mThreatNext')}</p></div></div>`;
         m.sceneKind = String(m.eta || 1); m.sceneExtra = String(Math.max(3, Math.min(9, n || 5)));
         go = `<button class="btn primary" data-action="moment-system" data-id="${m.sysId}">${I('star')} ${T('mThreatGo')}</button>`;
+        break;
+      }
+      case 'tierup': {
+        // Planet ausgebaut: welche Gebäude jetzt eine Stufe höher können, mehr Platz, was die nächste Stufe braucht
+        const l = m.level, cap = D.tierCap(l), nx = G.tierOption(s, pl);
+        const freed = D.BUILDING_ORDER.filter(b => G.bl(pl, b) > 0 && D.BUILDINGS[b].max >= cap && G.bl(pl, b) < cap);
+        m.sceneKind = String(l);
+        badge = T('mTierBadge'); kicker = T('mTierKicker', { planet: pname, n: l }); title = T('mTierTitle', { planet: pname, name: T('tierName' + l) });
+        lead = T('mTierLead' + l, { planet: pname });
+        body = `<div class="col-stats">${stat('planets', T('level'), `${l} / ${D.TIER_MAX}`)}${stat('factory', T('mTierCap'), T('mTierCapV', { n: cap }))}${stat('pop', T('mTierRoom'), '+' + Math.round(D.TIER_ROOM * (l - 1) * 100) + ' %')}${stat('pop', T('pop'), `${fmt(pl.pop, 1)} ${T('mio')}`)}</div>
+          ${freed.length ? `<div class="launch-list">${freed.map(b => `<span class="launch-chip">${I(b)} ${ST.bName(b, G.bl(pl, b))} → ${G.bl(pl, b) + 1}</span>`).join('')}</div>` : ''}
+          <div class="why-box">${I('goal')}<div><b>${T('mTierNextTitle')}</b><p>${nx ? T('mTierNext', { name: T('tierName' + nx.tier), n: fmt(nx.pop, 1), cap: D.tierCap(nx.tier) }) : T('mTierMaxed')}</p></div></div>`;
+        go = `<button class="btn primary" data-action="colony-go" data-id="${pl.id}">${I('factory')} ${T('mTierGo')}</button>`;
         break;
       }
       case 'yardup': {
@@ -1672,6 +1686,7 @@
       else if (def.neutron && G.reqMet(f, def.req)) action = `<span class="badge-lock" ${tip(T('forgeNeedsLab'))}>${I('lock')} ${T('b_lab')} 2</span>`;
       else if (ST.Home && ST.Home.STAGED[b] === 'launch' && !ST.Home.introduced(f, b) && !ST.Home.windowOpen(f)) action = windowBadge(s, f);
       else if (ST.Home && ST.Home.STAGED[b] && !ST.Home.introduced(f, b)) action = `<span class="badge-lock" ${tip(T('stagedTip_' + ST.Home.STAGED[b]))}>${I('lock')} ${T('stagedShort_' + ST.Home.STAGED[b])}</span>`;
+      else if (o.tierNeed) action = tierBadge(o.tierNeed, o.target);
       else action = `<span class="badge-lock" ${tip(T('requires', { req: reqText(o.req) }))}>${I('lock')} ${reqText(o.req)}</span>`;
     }
     else action = `<button class="btn small fixed" data-action="build" data-id="${pl.id}" data-b="${b}" ${o.affordable ? '' : 'disabled'} ${o.affordable ? '' : tip(T('tooExpensive'))}>${cur || o.target > 1 ? T('upgrade') : T('build')}</button>`;
@@ -1685,17 +1700,45 @@
         ${!o.maxed && o.reqOk ? `<div class="effect">${buildingEffect(s, pl, b)}</div><div class="cost">${costHtml(o.cost, s.factions[0], pl)}</div>` : ''}
       </div><div class="b-act">${action}</div></li>`;
   }
+  const curLoad = () => (UI.colonyLoad || (UI.colonyLoad = ST.Save.getPref('colonyLoad', 'light'))) === 'full' ? 'full' : 'light';
+  // Kolonieschiff: Ladung wählen (leicht = schnell, voll = mehr Siedler und Startvorrat, aber langsamer)
+  function loadSeg(s, pl) {
+    const cur = curLoad();
+    const btn = k => { const L = D.COLONY_LOAD[k]; return `<button class="seg-btn ${k === cur ? 'on' : ''}" data-action="colony-load" data-load="${k}" data-id="${pl.id}" ${tip(T('loadTip_' + k, { n: L.pop, ore: L.ore, crystal: L.crystal, sp: Math.round((1 - L.speed) * 100) }))}>${T(k === 'full' ? 'loadFull' : 'loadLight')} · ${L.pop} ${T('mio')}</button>`; };
+    return `<div class="load-row"><span class="sub">${I('pop')} ${T('loadLbl')}</span><div class="seg">${btn('light')}${btn('full')}</div></div>`;
+  }
+  // Planetenstufe nötig: Abzeichen an der Gebäudezeile
+  function tierBadge(t, lvl) {
+    return `<span class="badge-lock" ${tip(T('tipTierNeed', { lvl, name: T('tierName' + t) }))}>${I('planets')} ${T('tierName' + t)}</span>`;
+  }
+  // Kopfleiste im Bauen-Reiter: Planetenstufe, was sie erlaubt, Ausbau mit Kosten und Einwohnerbedarf
+  function tierStrip(s, pl) {
+    const t = G.tier(pl), o = G.tierOption(s, pl), f = s.factions[0];
+    const blocked = D.BUILDING_ORDER.filter(b => { const x = G.buildingOption(s, pl, b), d = D.BUILDINGS[b]; return x.tierNeed && G.reqMet(f, d.req) && (!d.req || G.invented(f, 'building', b)); });
+    const pips = [1, 2, 3, 4].map(k => `<i class="${k <= t ? 'on' : ''}">${k}</i>`).join('');
+    let right, next = '';
+    if (!o) right = `<span class="badge-done">${I('check')} ${T('maxed')}</span>`;
+    else {
+      next = `<div class="sub ts-next">${I('next')} ${T('tierNext', { name: T('tierName' + o.tier), n: fmt(o.pop, 1) })}${o.popOk ? '' : ` <b class="neg">(${fmt(pl.pop, 1)})</b>`}</div><div class="cost">${costHtml(o.cost, f, pl)}</div>`;
+      right = o.queued ? `<span class="sub">${I('industry')} ${T('tierRunning')}</span>`
+        : `<button class="btn small fixed ${blocked.length ? 'primary' : ''}" data-action="tier-up" data-id="${pl.id}" ${o.possible && o.affordable ? '' : 'disabled'} ${tip(o.popOk ? (o.affordable ? T('tierUpTip', { name: T('tierName' + o.tier), n: D.tierCap(o.tier) }) : T('tooExpensive')) : T('tierPopTip', { n: fmt(o.pop, 1) }))}>${I('up')} ${T('tierUpBtn', { name: T('tierName' + o.tier) })}</button>`;
+    }
+    return `<div class="yard-strip tier-strip ${blocked.length && o ? 'wants' : ''}"><span class="ys-pips">${pips}</span><div class="grow"><b>${T('tierName' + t)} <span class="sub ts-help" ${tip(T('tierHelp'))}>${I('help')}</span></b>
+      <div class="sub" ${tip(T('tierSubTip', { n: D.tierCap(t), r: Math.round(D.TIER_ROOM * (t - 1) * 100) }))}>${T('tierSub', { n: D.tierCap(t) })}</div>
+      ${blocked.length && o ? `<div class="sub warn" ${tip(T('tierWaitTip', { name: T('tierName' + t), list: blocked.map(b => T('b_' + b)).join(', ') }))}>${I('lock')} ${T(blocked.length === 1 ? 'tierWaitOne' : 'tierWait', { n: blocked.length })}</div>` : ''}${next}</div>
+      ${right}</div>`;
+  }
   function shipCard(s, pl, c) {
-    const o = G.shipOption(s, pl, c);
+    const o = G.shipOption(s, pl, c, c === 'colony' ? curLoad() : undefined);
     const sd = D.SHIPS[c];
     const m = G.techMult(s, 0);
     return `<div class="ship-card ${o.reqOk ? '' : 'locked'}">
       <canvas class="ship-ico big clickable" width="64" height="40" data-ship="${c}" data-action="detail-ship" data-c="${c}" data-id="${pl.id}" ${tip(T('tipDetails3d'))}></canvas>
       <div class="grow"><button class="link b-name" data-action="detail-ship" data-c="${c}" data-id="${pl.id}">${T('s_' + c)} ${I('info')}</button> <span class="tag role">${T('role_' + c)}</span><div class="sub">${T('sd_' + c)}</div>
         <div class="ship-stats">${shipStatChips(sd, m)}</div>
-        ${shipSpecials(sd)}
+        ${shipSpecials(sd)}${c === 'colony' ? loadSeg(s, pl) : ''}
         <div class="cost">${costHtml(o.cost, s.factions[0], pl)}</div>${upkeepLine(s, c, true)}</div>
-      <div class="b-act">${o.reqOk ? `<button class="btn small fixed" data-action="build-ship" data-id="${pl.id}" data-c="${c}" ${o.affordable ? '' : 'disabled'}>${T('build')}</button>`
+      <div class="b-act">${o.reqOk ? `<button class="btn small fixed" data-action="build-ship" data-id="${pl.id}" data-c="${c}" ${c === 'colony' ? `data-load="${o.load}"` : ''} ${o.affordable ? '' : 'disabled'}>${T('build')}</button>`
         : shipLock(s, pl, c, o)}</div>
     </div>`;
   }
@@ -1821,6 +1864,7 @@
     if (o.forgeMissing && G.reqMet(f, sd.req)) return `<span class="badge-lock" ${tip(T('needForge'))}>${I('lock')} ${T('b_forge')}</span>`;
     if (o.yardMissing && G.reqMet(f, sd.req)) return yardBadge(o);
     if (o.colonyWait && o.colonyWait.why === 'window') return windowBadge(s, f);
+    if (o.popShort && !o.colonyWait) return `<span class="badge-lock" ${tip(T('loadPopTip', { n: o.popNeed }))}>${I('pop')} ${T('loadPopShort', { n: o.popNeed })}</span>`;
     if (o.colonyWait) { const w = o.colonyWait; return `<span class="badge-lock" ${tip(T('cwTip_' + w.why, { planet: esc(w.planet || ''), pop: fmt(w.pop || 0, 1), need: w.need }))}>${I('lock')} ${T('cwShort_' + w.why, { pop: fmt(w.pop || 0, 1), need: w.need })}</span>`; }
     return `<span class="badge-lock" ${tip(T('requires', { req: reqText(sd.req) }))}>${I('lock')} ${reqText(sd.req)}</span>`;
   }
@@ -2511,7 +2555,7 @@
       <div class="actions"><button class="btn" data-action="open-diplomacy">${I('back')} ${T('diplomacyTitle')}</button></div>`, 'wide');
   }
 
-  const MSG_ICON = { msgCharted: 'sensors', msgChartedOne: 'sensors', msgProbeFound: 'probe', msgPathDone: 'goal', msgStoryRace: 'ruin', msgSplinter: 'ruin', msgInterlude: 'ruin', msgTaskOpen: 'goal', msgTaskDone: 'goal', msgRumor: 'help', msgRumorDone: 'help', msgRumorRace: 'help', msgRumorGone: 'help', msgRelicSet: 'wonder', msgOmen: 'psi', msgContact: 'diplomacy', msgFleetArrived: 'fleet', msgProbe: 'probe', msgProjectDone: 'planetary', msgDefected: 'psi', msgPlanetDefected: 'psi', msgHiddenFound: 'sensors', msgInvented: 'research', msgInterim: 'flask', msgLicense: 'credits', msgPatentLost: 'flask', msgPlagued: 'event', msgPlagueDone: 'event', msgAnchored: 'planetary', msgTerraformed: 'planets', msgExtended: 'planetary', msgColonized: 'planets', msgInvadeWin: 'troops', msgPlanetLost: 'troops', msgInvadeFail: 'troops', msgInvadeRepelled: 'shield', msgBombarded: 'weapons', msgDamaged: 'repair', msgRepaired: 'repair', msgBombardDone: 'weapons', msgEliminated: 'sword', msgWarDeclared: 'sword', msgBankrupt: 'credits', msgResearchDone: 'research', msgResearchRedirect: 'lock', msgStoreFull: 'depot', msgBuilt: 'factory', msgShipBuilt: 'shipyard', msgCeasefireEnd: 'diplomacy', msgFocusUp: 'goal', msgFocusDown: 'goal', msgUnrest: 'morale', msgBattle: 'sword', msgMilestone: 'goal', msgRankUp: 'rank', msgPatMedal: 'patent', msgIntelThreat: 'sword', msgIntelColony: 'planets', msgIntelConquest: 'troops', msgIntelBattle: 'sword', msgIntelMoves: 'sensors' };
+  const MSG_ICON = { msgCharted: 'sensors', msgChartedOne: 'sensors', msgProbeFound: 'probe', msgPathDone: 'goal', msgStoryRace: 'ruin', msgSplinter: 'ruin', msgInterlude: 'ruin', msgTaskOpen: 'goal', msgTaskDone: 'goal', msgRumor: 'help', msgRumorDone: 'help', msgRumorRace: 'help', msgRumorGone: 'help', msgRelicSet: 'wonder', msgOmen: 'psi', msgContact: 'diplomacy', msgFleetArrived: 'fleet', msgProbe: 'probe', msgProjectDone: 'planetary', msgDefected: 'psi', msgPlanetDefected: 'psi', msgHiddenFound: 'sensors', msgInvented: 'research', msgInterim: 'flask', msgLicense: 'credits', msgPatentLost: 'flask', msgPlagued: 'event', msgPlagueDone: 'event', msgAnchored: 'planetary', msgTerraformed: 'planets', msgExtended: 'planetary', msgColonized: 'planets', msgInvadeWin: 'troops', msgPlanetLost: 'troops', msgInvadeFail: 'troops', msgInvadeRepelled: 'shield', msgBombarded: 'weapons', msgDamaged: 'repair', msgDamagedPop: 'repair', msgTierUp: 'planets', msgColonizedFull: 'planets', msgRepaired: 'repair', msgBombardDone: 'weapons', msgEliminated: 'sword', msgWarDeclared: 'sword', msgBankrupt: 'credits', msgResearchDone: 'research', msgResearchRedirect: 'lock', msgStoreFull: 'depot', msgBuilt: 'factory', msgShipBuilt: 'shipyard', msgCeasefireEnd: 'diplomacy', msgFocusUp: 'goal', msgFocusDown: 'goal', msgUnrest: 'morale', msgBattle: 'sword', msgMilestone: 'goal', msgRankUp: 'rank', msgPatMedal: 'patent', msgIntelThreat: 'sword', msgIntelColony: 'planets', msgIntelConquest: 'troops', msgIntelBattle: 'sword', msgIntelMoves: 'sensors' };
   function messageText(s, m) {
     const p = Object.assign({}, m.params);
     if (p.branch) p.branch = T('t_' + p.branch);
@@ -2528,6 +2572,7 @@
     if (p.medal) p.medal = T(p.medal);
     if (p.project) p.project = T('pj_' + p.project);
     if (p.htask) p.htask = T('htN_' + p.htask);
+    if (p.tier) p.tierN = T('tierName' + p.tier);
     if (p.srcK) p.src = discSrc(p.srcK, p.srcN);
     if (p.pstep) p.pstep = T(p.pstep);
     if (['msgInvented', 'msgInterim', 'msgLicense', 'msgPatentLost'].includes(m.key)) p.item = unlockName({ kind: p.kind, id: p.item });
@@ -2758,7 +2803,7 @@
         const items = p.queue.map(q => {
           acc += q.cost.ind - q.progress;
           const turns = Math.max(1, Math.ceil(acc / Math.max(0.1, y.industry)));
-          return `<span class="q-pill ${q.kind}" ${tip(T('turnsLeft', { n: turns }))}>${q.kind === 'ship' ? `<canvas class="ship-ico" width="26" height="16" data-ship="${q.id}"></canvas>` : I(q.kind === 'wonder' ? 'wonder' : q.kind === 'dig' || q.kind === 'chamber' ? 'ruin' : q.id)}<span>${esc(itemName(q))}</span><small>${turns} R.</small><i style="width:${q.progress / q.cost.ind * 100}%"></i></span>`;
+          return `<span class="q-pill ${q.kind}" ${tip(T('turnsLeft', { n: turns }))}>${q.kind === 'ship' ? `<canvas class="ship-ico" width="26" height="16" data-ship="${q.id}"></canvas>` : I(q.kind === 'wonder' ? 'wonder' : q.kind === 'dig' || q.kind === 'chamber' ? 'ruin' : q.kind === 'tier' ? 'planets' : q.id)}<span>${esc(itemName(q))}</span><small>${turns} R.</small><i style="width:${q.progress / q.cost.ind * 100}%"></i></span>`;
         }).join('');
         return `<li class="row clickable" data-action="select-planet" data-id="${p.id}"><canvas class="portrait mini" width="30" height="30" data-planet="${p.id}"></canvas>
           <div class="emp-pl"><b class="ellipsis">${esc(p.name)}</b><div class="sub">${I('industry')}${fmt(y.industry, 1)}</div></div>
@@ -3535,7 +3580,8 @@
     if (!known) return `<b>${T('unexplored')}</b><div class="sub">${T('star_' + sys.star)} · ${fmt(nearest)} ${T('ly')}</div><div>${T('unexploredTip')}</div>`;
     const pls = G.visiblePlanets(s, 0, sys);
     return `<b>${esc(sys.name)}</b><div class="sub">${T('star_' + sys.star)} · ${pls.length} ${T('planets')}</div>` +
-      storyTip(s, sys) + pls.map(p => `<div class="tip-row"><span>${p.owner === 0 && !p.queue.length ? '<span class="tip-attn">⚒</span> ' : ''}${p.ruin && p.ruin.stage < 3 ? '<span class="tip-ruin">◆</span> ' : ''}${esc(p.name)}</span><span class="sub">${T('planetType_' + p.type)}</span><span style="color:${p.owner != null ? s.factions[p.owner].color : '#8592ad'}">${p.owner != null ? esc(s.factions[p.owner].name) : (G.canColonize(s, 0, p) ? T('colonizable') : T('free'))}</span></div>`).join('');
+      storyTip(s, sys) + pls.map(p => `<div class="tip-row"><span>${p.owner === 0 && !p.queue.length ? '<span class="tip-attn">⚒</span> ' : ''}${p.ruin && p.ruin.stage < 3 ? '<span class="tip-ruin">◆</span> ' : ''}${esc(p.name)}</span><span class="sub">${T('planetType_' + p.type)}</span><span style="color:${p.owner != null ? s.factions[p.owner].color : '#8592ad'}">${p.owner != null ? esc(s.factions[p.owner].name) : (G.canColonize(s, 0, p) ? T('colonizable') : T('free'))}</span></div>`).join('') +
+      `<div class="sub tip-foot">${ST.icon('planets')} ${T('svDblTip')}</div>`;
   }
 
   function refresh() { if (!UI.state) return; ST.Attention.invalidate(); renderTopbar(); if (ST.HomeUI) ST.HomeUI.applyMenus(UI.state); renderSide(); }

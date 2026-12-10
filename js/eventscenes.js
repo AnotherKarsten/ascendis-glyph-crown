@@ -1046,6 +1046,53 @@
       // Wolkenschleier und ein grüner Schimmer, wenn die Umwandlung abgeschlossen ist
       if (k >= 1) glow(ctx, px, py, pr * 1.5, '140,255,190', 0.12 + 0.06 * Math.sin(t * 2));
     },
+    // Planet ausgebaut: Lichter der Städte breiten sich aus, Stufe 3 bekommt einen Orbitalring, Stufe 4 Aufzüge ins All
+    tierup(ctx, W, H, t, pl, o) {
+      const age = o.age == null ? 9 : o.age, lvl = Math.max(2, Math.min(4, +o.kind || 2)), col = o.color || '#4da3ff', crgb = hexRgb(col);
+      space(ctx, W, H, t, 271 + lvl, [crgb, '255,200,120', '90,140,255']);
+      const px = W * 0.5, py = H * 0.56, pr = H * 0.36;
+      // Aufstiegswellen hinter dem Planeten
+      for (let k = 0; k < 3; k++) { const p = ((age - 0.4) * 0.5 + k / 3) % 1; if (age > 0.4) { ctx.strokeStyle = `rgba(${crgb},${0.35 * (1 - p)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(px, py, pr * (1.05 + p * 1.2), pr * (1.05 + p * 1.2) * 0.42, 0, 0, TAU); ctx.stroke(); } }
+      // Orbitalring (hinterer Teil)
+      const ring = lvl >= 3 ? Math.min(1, Math.max(0, (age - 2.2) / 1.2)) : 0;
+      const drawRing = front => {
+        if (ring <= 0) return;
+        ctx.save(); ctx.strokeStyle = `rgba(200,215,235,${0.75 * ring})`; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.ellipse(px, py, pr * 1.45, pr * 0.38, -0.12, front ? 0 : Math.PI, (front ? Math.PI : TAU) * 1, false); ctx.stroke();
+        for (let i = 0; i < 10; i++) {
+          const a = i / 10 * TAU + t * 0.08, onFront = Math.sin(a) > 0; if (onFront !== front || i / 10 > ring) continue;
+          const x = px + Math.cos(a) * pr * 1.45 * Math.cos(-0.12) - Math.sin(a) * pr * 0.38 * Math.sin(-0.12), y = py + Math.cos(a) * pr * 1.45 * Math.sin(-0.12) + Math.sin(a) * pr * 0.38 * Math.cos(-0.12);
+          ctx.fillStyle = '#c9d3e6'; ctx.fillRect(x - 5, y - 2.5, 10, 5); glow(ctx, x, y, 8, '255,220,150', 0.6 * ring);
+        }
+        ctx.restore();
+      };
+      drawRing(false);
+      if (pl) planet(ctx, px, py, pr, pl, t);
+      // Städte: Lichtpunkte breiten sich nacheinander aus (mehr je Stufe)
+      ctx.save(); ctx.beginPath(); ctx.arc(px, py, pr * 0.98, 0, TAU); ctx.clip();
+      const r = rnd(97 + lvl), n = 40 + lvl * 35;
+      for (let i = 0; i < n; i++) {
+        const a = r() * TAU, d = Math.sqrt(r()) * pr * 0.95, x = px + Math.cos(a) * d, y = py + Math.sin(a) * d * 0.9;
+        const on = Math.min(1, Math.max(0, (age - 0.8 - i / n * 2.4) / 0.4)); if (on <= 0) continue;
+        const tw = 0.6 + 0.4 * Math.sin(t * 3 + i);
+        glow(ctx, x, y, 3 + r() * 4, '255,210,130', 0.55 * on * tw); ctx.fillStyle = `rgba(255,235,190,${on})`; ctx.fillRect(x - 0.6, y - 0.6, 1.4, 1.4);
+      }
+      ctx.restore();
+      drawRing(true);
+      // Kernwelt: Weltraumaufzüge mit Kabinen
+      if (lvl >= 4 && age > 3.2) {
+        const k = Math.min(1, (age - 3.2) / 0.8);
+        for (const a of [-0.9, 0.35, 1.9]) {
+          const x0 = px + Math.cos(a) * pr * 0.95, y0 = py + Math.sin(a) * pr * 0.95, x1 = px + Math.cos(a) * pr * (0.95 + 0.9 * k), y1 = py + Math.sin(a) * pr * (0.95 + 0.9 * k);
+          ctx.strokeStyle = 'rgba(220,235,255,0.7)'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+          const c = (t * 0.4 + a) % 1; glow(ctx, x0 + (x1 - x0) * c, y0 + (y1 - y0) * c, 6, '140,210,255', 0.9);
+        }
+      }
+      // Aufleuchten beim Abschluss
+      if (age > 0.3 && age < 1.5) glow(ctx, px, py, pr * 2 * (age - 0.3), '255,240,200', 0.35 * (1.5 - age));
+      glow(ctx, px, py, pr * 1.3, '255,210,140', 0.06 + 0.03 * Math.sin(t * 2));
+      vignette(ctx, W, H, 0.45);
+    },
     // ---------- Chronik der Ithraner: ein Bild je Kapitel, dazu Missionen und Finale ----------
     lore(ctx, W, H, t, pl, o) { const n = +o.kind || 1; (LORE[n] || LORE[1])(ctx, W, H, t, o.age == null ? 9 : o.age, o); },
     beacon(ctx, W, H, t, pl, o) {

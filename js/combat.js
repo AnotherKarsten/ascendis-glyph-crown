@@ -122,6 +122,24 @@
     return alive(b, 'A').length > 0 && alive(b, 'D').length > 0 && (sideArmed(b, 'A') || sideArmed(b, 'D'));
   }
 
+  // Welche Befehle, Formationen und Ziele hier überhaupt Sinn ergeben (z. B. kein Durchbruch ohne gegnerischen Planeten)
+  function choices(b, side) {
+    const other = side === 'A' ? 'D' : 'A';
+    const foe = b.units.filter(u => u.side === other && !u.wing), mine = b.units.filter(u => u.side === side && !u.wing);
+    const foePlanet = foe.some(u => u.cls === 'planet' || u.missile), foeCivil = foe.some(u => u.civil), ownCivil = mine.some(u => u.civil);
+    const ok = { breach: foePlanet, evade: ownCivil, ring: ownCivil, civil: foeCivil, defenses: foePlanet };
+    const fit = k => ok[k] !== false;
+    return { orders: Object.keys(D.ORDERS).filter(fit), formations: Object.keys(D.FORMATIONS).filter(fit), priorities: D.PRIORITIES.filter(fit) };
+  }
+  // Ungültige Wahl auf den Standard zurücksetzen (gilt für Spieler und KI gleich)
+  function sanitize(b, side) {
+    const c = choices(b, side);
+    if (!c.orders.includes(b.order[side])) b.order[side] = 'attack';
+    if (!c.formations.includes(b.formation[side])) b.formation[side] = 'line';
+    if (!c.priorities.includes(b.priority[side])) b.priority[side] = 'biggest';
+    return c;
+  }
+
   function chooseTarget(state, b, side, enemies, u) {
     const pr = b.priority[side];
     let list = enemies;
@@ -171,6 +189,8 @@
       const absorbed = Math.min(t.shield, dmg - pierce);
       t.shield -= absorbed;
       const hullDmg = dmg - absorbed;
+      // Planeten: was durch den Schild in die Abwehr schlägt, trifft auch Gebäude und Städte (wird nach dem Gefecht abgerechnet)
+      if (t.cls === 'planet') t.taken = (t.taken || 0) + Math.min(hullDmg, t.hull);
       t.hull = Math.max(0, t.hull - hullDmg);
       u.dealt += dmg;
       shots.push({ from: u.uid, to: t.uid, dmg, kill: t.hull <= 0, shieldHit: absorbed > 0 && hullDmg <= 0, ram: !!u.ram });
@@ -316,6 +336,7 @@
     }
     b.order[side] = mine.some(u => u.civil) && ratio < 1.2 ? 'evade' : side === 'A' && theirs.some(u => u.cls === 'planet' || u.missile) && ratio > 1.2 ? 'breach'
       : tac === 'manic' ? 'ram' : tac === 'cautious' || ratio < 0.8 ? 'defend' : 'attack';
+    sanitize(b, side);
   }
   // KI entscheidet während der Schlacht: Rückzug oder Großangriff je nach Taktik
   function aiMidBattle(state, b, side) {
@@ -361,11 +382,19 @@
     for (const u of b.units) {
       if (u.cls === 'planet') {
         const pl = state.planets[u.planetId];
-        // Fällt die Abwehr im Gefecht, trägt eine Abwehranlage Schaden davon
-        if (u.hull <= 0 && pl.def > 0 && pl.owner != null) {
-          const hit = G.damageBuildings(state, pl, 1, ['battery', 'platform', 'shield']);
+        // Treffer durch den Schild beschädigen Gebäude: je PLANET_HIT Punkte eines (mit Zufall), höchstens vier.
+        // Fällt die Abwehr, trifft es zuerst eine Abwehranlage. Schwerer Beschuss (mehr als die halbe Abwehr) kostet auch Einwohner.
+        const taken = u.taken || 0;
+        if (taken > 0 && pl.owner != null) {
+          const n = Math.min(4, Math.floor(taken / D.PLANET_HIT + G.rand(state)));
+          const fell = u.hull <= 0 && pl.def > 0;
+          let hit = fell ? G.damageBuildings(state, pl, 1, ['battery', 'platform', 'shield']) : [];
+          if (n - hit.length > 0) hit = hit.concat(G.damageBuildings(state, pl, n - hit.length));
+          let lost = 0;
+          if (taken >= u.hullMax * 0.5) { lost = Math.round(Math.min(pl.pop * 0.12, taken / 200) * 10) / 10; pl.pop = Math.max(0.5, pl.pop - lost); }
           const by = b.a === pl.owner ? b.d : b.a;
-          if (hit.length) G.message(state, pl.owner, 'msgDamaged', { planet: pl.name, list: hit.join(',') }, { planetId: pl.id, dmg: hit, other: by });
+          u.hits = { n: hit.length, lost, taken: Math.round(taken) };
+          if (hit.length || lost > 0) G.message(state, pl.owner, lost > 0 ? 'msgDamagedPop' : 'msgDamaged', { planet: pl.name, list: hit.join(','), n: lost }, { planetId: pl.id, dmg: hit, other: by, lost });
         }
         pl.def = Math.max(0, u.hull);
         continue;
@@ -411,6 +440,7 @@
       dealt: { A: Math.round(dealt('A')), D: Math.round(dealt('D')) }, rounds: b.round,
       winner: b.winner, retreated: b.retreated,
       mvp: mvpUnit ? { side: mvpUnit.side, cls: mvpUnit.cls, dmg: Math.round(mvpUnit.dealt) } : null,
+      planetHits: b.units.filter(u => u.cls === 'planet' && u.hits).map(u => ({ planet: state.planets[u.planetId].name, n: u.hits.n, lost: u.hits.lost, taken: u.hits.taken })),
       planetsDown, formation: Object.assign({}, b.formation), order: Object.assign({}, b.order), allout: Object.assign({}, b.allout),
       fled: b.fled || null, posture: b.posture || null, pursuit: b.pursuit || null, promos: promos.length ? promos : null,
       hist: b.hist ? b.hist.map(h => ({ A: Math.round(h.A), D: Math.round(h.D) })) : null, hit: { A: Math.round(hitChance(b, 'A') * 100), D: Math.round(hitChance(b, 'D') * 100) },
@@ -442,5 +472,5 @@
     return list;
   }
 
-  ST.Combat = { ROUND_DMG, MAX_ROUNDS, CMDS, winChance, aiCmd, setPosture, retreatPreview, chaseSpeed, power, OUTPOST_JOIN, createBattle, battleNeeded, stepRound, runAll, retreat, allOut, aiTactics, aiMidBattle, applyBattle, pendingBattles, alive, hitChance, canRetreat, retreatRound };
+  ST.Combat = { choices, sanitize, ROUND_DMG, MAX_ROUNDS, CMDS, winChance, aiCmd, setPosture, retreatPreview, chaseSpeed, power, OUTPOST_JOIN, createBattle, battleNeeded, stepRound, runAll, retreat, allOut, aiTactics, aiMidBattle, applyBattle, pendingBattles, alive, hitChance, canRetreat, retreatRound };
 })();

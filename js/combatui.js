@@ -55,6 +55,7 @@
 
   function setup(state, b, humanSide, done) {
     const sys = state.systems[b.sysId];
+    const opts = C.sanitize(b, humanSide);
     let formation = b.formation[humanSide] || 'line';
     let order = b.order[humanSide] || 'attack';
     const other = humanSide === 'A' ? 'D' : 'A';
@@ -65,10 +66,10 @@
     const m = UI.openModal(`<div class="modal-head"><h2>${T('battleAt', { name: UI.esc(sys.name) })}</h2></div>
       ${postureBox}
       <h3>${T('formation')}</h3>
-      <div class="formation-grid">${Object.keys(D.FORMATIONS).map(f => `<button class="formation ${f === formation ? 'on' : ''}" data-f="${f}">
+      <div class="formation-grid">${opts.formations.map(f => `<button class="formation ${f === formation ? 'on' : ''}" data-f="${f}">
         <canvas width="120" height="70" data-fp="${f}"></canvas><b>${T('f_' + f)}</b><span>${T('fd_' + f)}</span></button>`).join('')}</div>
       <h3>${T('battleOrder')}</h3>
-      <div class="order-grid">${Object.keys(D.ORDERS).map(o => `<button class="order-btn ${o === order ? 'on' : ''}" data-o="${o}"><b>${T('o_' + o)}</b><span>${T('od_' + o)}</span></button>`).join('')}</div>
+      <div class="order-grid">${opts.orders.map(o => `<button class="order-btn ${o === order ? 'on' : ''}" data-o="${o}"><b>${T('o_' + o)}</b><span>${T('od_' + o)}</span></button>`).join('')}</div>
       <div class="battle-intel">
         <span ${UI.tip ? '' : ''}>${ST.icon('sensors')} ${T('hitChance')}: <b>${Math.round(C.hitChance(b, humanSide) * 100)} %</b> · ${T('enemy')}: <b>${Math.round(C.hitChance(b, other) * 100)} %</b></span>
         <span>${ST.icon('drive')} ${C.retreatRound(b, humanSide) === 0 ? T('retreatEarly') : T('retreatLater')}</span>
@@ -76,7 +77,7 @@
         ${psiAdv !== 0 ? `<span class="${psiAdv > 0 ? 'pos' : 'neg'}">${ST.icon('psi')} ${psiAdv > 0 ? T('psiAdvantage') : T('psiDisadvantage')}</span>` : ''}
         ${b.neutron[humanSide] ? `<span class="pos">${ST.icon('weapons')} ${T('neutronArmed')}</span>` : ''}
       </div>
-      <div class="slider-row"><label>${T('priority')}</label><select id="prio">${D.PRIORITIES.map(p => `<option value="${p}" ${b.priority[humanSide] === p ? 'selected' : ''}>${T('p_' + p)}</option>`).join('')}</select></div>
+      <div class="slider-row"><label>${T('priority')}</label><select id="prio">${opts.priorities.map(p => `<option value="${p}" ${b.priority[humanSide] === p ? 'selected' : ''}>${T('p_' + p)}</option>`).join('')}</select></div>
       <div class="actions"><button class="btn primary" id="go">${T('startBattle')}</button></div>`, 'battle-setup locked');
     m.querySelectorAll('canvas[data-fp]').forEach(c => drawFormationPreview(c, c.dataset.fp, state.factions[0].color));
     m.querySelectorAll('.formation').forEach(btn => btn.onclick = () => {
@@ -189,8 +190,8 @@
       <div class="battle-controls">
         <button class="btn" id="b-pause" title="${UI.esc(T('pauseTip'))}">${ST.icon('pause')}</button>
         <div class="seg speed-seg"><span class="sub">${T('speedLbl')}</span>${SPEEDS.map(s => `<button class="seg-btn ${s === pace ? 'on' : ''}" data-speed="${s}">${s === 0.5 ? '½' : s}×</button>`).join('')}</div>
-        <select id="b-form">${Object.keys(D.FORMATIONS).map(f => `<option value="${f}" ${b.formation[humanSide] === f ? 'selected' : ''}>${T('formation')}: ${T('f_' + f)}</option>`).join('')}</select>
-        <select id="b-prio">${D.PRIORITIES.map(p => `<option value="${p}" ${b.priority[humanSide] === p ? 'selected' : ''}>${T('p_' + p)}</option>`).join('')}</select>
+        <select id="b-form">${C.sanitize(b, humanSide).formations.map(f => `<option value="${f}" ${b.formation[humanSide] === f ? 'selected' : ''}>${T('formation')}: ${T('f_' + f)}</option>`).join('')}</select>
+        <select id="b-prio">${C.choices(b, humanSide).priorities.map(p => `<option value="${p}" ${b.priority[humanSide] === p ? 'selected' : ''}>${T('p_' + p)}</option>`).join('')}</select>
         <span class="grow"></span>
         <button class="btn" id="b-skip">${T('skip')}</button>
         <button class="btn warn" id="b-allout" title="${UI.esc(T('tipAllout'))}">${ST.icon('sword')} ${T('allout')}</button>
@@ -490,6 +491,12 @@
         const frac = Math.max(0, (u.shownHull != null ? u.shownHull : u.hull) / u.hullMax);
         ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(hx, hy, hb, 3);
         ctx.fillStyle = frac > 0.5 ? '#5fd38a' : frac > 0.25 ? '#f0b429' : '#ff5a5a'; ctx.fillRect(hx, hy, hb * frac, 3);
+        // Schild als eigener blauer Balken über der Hülle
+        if (u.shieldMax > 0) {
+          const sf = Math.max(0, Math.min(1, u.shield / u.shieldMax));
+          ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(hx, hy - 4, hb, 3);
+          ctx.fillStyle = '#6cc4ff'; ctx.fillRect(hx, hy - 4, hb * sf, 3);
+        }
         ctx.globalAlpha = 1;
       }
       // Effekte
@@ -660,6 +667,7 @@
           ${report.fled && (report.fled.A || report.fled.D) ? `<div><span>${T('psiFled')}</span><b>${report.fled.A} / ${report.fled.D}</b></div>` : ''}
         </div>
         ${report.planetsDown.length ? `<p class="warn">${T('planetDefDown', { list: report.planetsDown.map(UI.esc).join(', ') })}</p>` : ''}
+        ${(report.planetHits || []).map(h => `<p class="warn">${ST.icon('repair')} ${T(h.lost > 0 ? 'repPlanetHitPop' : 'repPlanetHit', { planet: UI.esc(h.planet), t: h.taken, n: h.n, p: fmt(h.lost, 1) })}</p>`).join('')}
         <div class="actions"><button class="btn primary" id="rep-ok">${T('continue')}</button></div></div>`, 'wide report-modal');
       ST.Main && ST.Main.paintShipIcons(m);
       if (human) {

@@ -167,6 +167,7 @@
     G.migrate(state);
     if (state.momentSeq == null) state.momentSeq = state.msgSeq || 0;
     M.state = state; UI.state = state;
+    Rn.R.focus = null; Rn.R.focusBack = null; const svc = document.getElementById('sv-chip'); if (svc) svc.remove();
     if (ST.Tutorial) ST.Tutorial.reset();
     document.body.classList.add('in-game');
     $('#title').innerHTML = '';
@@ -429,9 +430,11 @@
     const lost = msgs.filter(m => (m.key === 'msgPlanetLost' || m.key === 'msgPlanetDefected') && m.planetId != null && s.planets[m.planetId].owner !== 0);
     if (lost.length) add('lost', { kind: 'lost', planetId: lost[0].planetId, other: s.planets[lost[0].planetId].owner, defected: lost[0].key === 'msgPlanetDefected', more: [...new Set(lost.slice(1).map(m => m.planetId))].filter(id => id !== lost[0].planetId) });
     for (const m of msgs) if (m.key === 'msgBombarded' && m.planetId != null && s.planets[m.planetId].owner === 0) add('b' + m.planetId, { kind: 'bombarded', planetId: m.planetId, other: m.other, lost: m.lost, hit: m.hit, dmg: m.dmg });
-    for (const m of msgs) if (m.key === 'msgDamaged' && m.planetId != null && s.planets[m.planetId].owner === 0 && !msgs.some(x => x.key === 'msgBombarded' && x.planetId === m.planetId)) add('d' + m.planetId, { kind: 'damaged', planetId: m.planetId, other: m.other, dmg: m.dmg });
+    for (const m of msgs) if ((m.key === 'msgDamaged' || m.key === 'msgDamagedPop') && m.planetId != null && s.planets[m.planetId].owner === 0 && !msgs.some(x => x.key === 'msgBombarded' && x.planetId === m.planetId)) add('d' + m.planetId, { kind: 'damaged', planetId: m.planetId, other: m.other, dmg: m.dmg, lost: m.lost });
     for (const m of msgs) if (m.key === 'msgInvadeRepelled' && m.planetId != null && s.planets[m.planetId].owner === 0) add('r' + m.planetId, { kind: 'repelled', planetId: m.planetId, other: m.other, att: m.att, def: m.def, dmg: m.dmg });
     for (const m of msgs) if (m.key === 'msgEliminated' && m.other != null && s.factions[0].contacts.includes(m.other)) add('e' + m.other, { kind: 'eliminated', other: m.other });
+    // Planet ausgebaut: Städte wachsen, höhere Gebäudestufen frei
+    for (const m of msgs) if (m.key === 'msgTierUp' && m.planetId != null && s.planets[m.planetId].owner === 0) add('t' + m.planetId, { kind: 'tierup', planetId: m.planetId, level: m.tierUp });
     // Werft ausgebaut (Stufe 2 oder 3): neue Halle, neue Schiffsklassen
     for (const m of msgs) if (m.key === 'msgBuilt' && m.params && m.params.building === 'shipyard' && m.params.level >= 2 && m.planetId != null && s.planets[m.planetId].owner === 0) add('y' + m.planetId, { kind: 'yardup', planetId: m.planetId, level: Math.min(3, m.params.level) });
     // Schwerpunkt eine Stufe höher: Säulen-Szene auf der Heimatwelt (bzw. größten Welt)
@@ -560,7 +563,11 @@
         return;
       }
       case 'build-wonder': if (G.enqueue(s, s.planets[id], 'wonder', el.dataset.w)) { ST.Audio.sfx('build'); UI.refresh(); } else ST.Audio.sfx('error'); paintShipIcons($('#side')); return;
-      case 'build-ship': if (G.enqueue(s, s.planets[id], 'ship', el.dataset.c)) { ST.Audio.sfx('build'); if (el.dataset.close) UI.closeModal(); UI.refresh(); } else ST.Audio.sfx('error'); paintShipIcons($('#side')); return;
+      case 'system-view': ST.SysView.open(id); return;
+      case 'sv-close': ST.SysView.close(); return;
+      case 'tier-up': if (G.enqueue(s, s.planets[id], 'tier', 'tier')) { ST.Audio.sfx('build'); UI.refresh(); } else ST.Audio.sfx('error'); return;
+      case 'colony-load': UI.colonyLoad = el.dataset.load; ST.Save.setPref('colonyLoad', UI.colonyLoad); UI.refresh(); paintShipIcons($('#side')); return;
+      case 'build-ship': if (G.enqueue(s, s.planets[id], 'ship', el.dataset.c, el.dataset.load)) { ST.Audio.sfx('build'); if (el.dataset.close) UI.closeModal(); UI.refresh(); } else ST.Audio.sfx('error'); paintShipIcons($('#side')); return;
       case 'detail-building': UI.backTo = el.dataset.from === 'research' ? { b: UI.researchSel, n: UI.researchN } : null; UI.openBuildingDetail(id, el.dataset.b); return;
       case 'detail-ship': UI.backTo = el.dataset.from === 'research' ? { b: UI.researchSel, n: UI.researchN } : null; UI.openShipDetail(el.dataset.c, id, el.dataset.color3d); return;
       case 'queue-up': if (G.queueUp(s, s.planets[id], +el.dataset.idx)) { ST.Audio.sfx('click'); UI.refresh(); paintShipIcons($('#side')); } return;
@@ -849,7 +856,7 @@
       if (M.drag) {
         const dx = e.clientX - M.drag.x, dy = e.clientY - M.drag.y;
         if (Math.abs(dx) + Math.abs(dy) > 4) M.drag.moved = true;
-        if (M.drag.moved) {
+        if (M.drag.moved && !Rn.R.focus) {
           Rn.R.cam.x = M.drag.cx - dx / Rn.R.cam.zoom; Rn.R.cam.y = M.drag.cy - dy / Rn.R.cam.zoom;
           if (M.state) Rn.clampCam(M.state);
         }
@@ -868,10 +875,20 @@
       if (d.moved || !M.state || e.target !== c) return;
       const hit = Rn.hitTest(M.state, Rn.R.mouse.x, Rn.R.mouse.y);
       if (d.button === 2 || Rn.R.destMode) { sendSelectedTo(hit); return; }
+      // Systemansicht: ein Klick neben das System zoomt zurück
+      if (!hit && ST.SysView.isOpen()) { if (ST.SysView.outside(Rn.R.mouse.x, Rn.R.mouse.y)) ST.SysView.close(); return; }
       select(hit);
+    });
+    // Doppelklick auf ein System oder einen Planeten: Systemansicht
+    c.addEventListener('dblclick', () => {
+      if (!M.state || Rn.R.destMode || document.body.classList.contains('prolog')) return;
+      const hit = Rn.hitTest(M.state, Rn.R.mouse.x, Rn.R.mouse.y);
+      const sid = hit && (hit.type === 'system' ? hit.id : (hit.type === 'planet' || hit.type === 'idle') ? M.state.planets[hit.id].systemId : null);
+      if (sid != null && !ST.SysView.isOpen()) ST.SysView.open(sid);
     });
     c.addEventListener('wheel', e => {
       e.preventDefault(); Rn.R.camTarget = null;
+      if (Rn.R.focus) { if (e.deltaY > 0) ST.SysView.close(); return; }
       const before = Rn.toWorld(Rn.R.mouse.x, Rn.R.mouse.y);
       Rn.R.cam.zoom *= Math.exp(-e.deltaY * 0.0015);
       if (M.state) Rn.clampCam(M.state);
@@ -880,7 +897,7 @@
     }, { passive: false });
     // Touch: ein Finger verschiebt, Tippen wählt
     c.addEventListener('touchstart', e => { const t = e.touches[0]; M.drag = { x: t.clientX, y: t.clientY, cx: Rn.R.cam.x, cy: Rn.R.cam.y, moved: false, button: 0 }; const r = c.getBoundingClientRect(); Rn.R.mouse = { x: t.clientX - r.left, y: t.clientY - r.top }; }, { passive: true });
-    c.addEventListener('touchmove', e => { const t = e.touches[0]; if (!M.drag) return; const dx = t.clientX - M.drag.x, dy = t.clientY - M.drag.y; if (Math.abs(dx) + Math.abs(dy) > 6) M.drag.moved = true; Rn.R.cam.x = M.drag.cx - dx / Rn.R.cam.zoom; Rn.R.cam.y = M.drag.cy - dy / Rn.R.cam.zoom; }, { passive: true });
+    c.addEventListener('touchmove', e => { const t = e.touches[0]; if (!M.drag || Rn.R.focus) return; const dx = t.clientX - M.drag.x, dy = t.clientY - M.drag.y; if (Math.abs(dx) + Math.abs(dy) > 6) M.drag.moved = true; Rn.R.cam.x = M.drag.cx - dx / Rn.R.cam.zoom; Rn.R.cam.y = M.drag.cy - dy / Rn.R.cam.zoom; }, { passive: true });
     c.addEventListener('touchend', () => { const d = M.drag; M.drag = null; if (d && !d.moved && M.state) { const hit = Rn.hitTest(M.state, Rn.R.mouse.x, Rn.R.mouse.y); if (Rn.R.destMode) sendSelectedTo(hit); else select(hit); } });
 
     window.addEventListener('keydown', e => {
@@ -892,6 +909,7 @@
       if (e.key === 'Escape') {
         if (Rn.R.destMode) { cancelDest(); return; }
         if (peek) { UI.unpeekModal(); return; }
+        if (!open && ST.SysView.isOpen()) { ST.SysView.close(); return; }
         if (open) { if (!$('#modal-root .modal.locked')) UI.closeTop(); }
         else if (UI.view) { UI.view = null; UI.pick = null; Rn.R.sel = null; ST.Audio.sfx('click'); UI.renderSide(); paintShipIcons($('#side')); }
         else UI.openMenu();
