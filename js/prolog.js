@@ -112,7 +112,7 @@
     P.ships.forEach(s => shipAt(ctx, S, s, fSz, col, 'fighter'));
     // Explosionen
     P.fx = (P.fx || []).filter(e => t - e.t0 < 1.4);
-    for (const e of P.fx) { const k = (t - e.t0) / 1.4, q = S(e.x, e.y); glowAt(ctx, q.x, q.y, 10 + k * 40, '255,170,90', 0.9 * (1 - k)); ctx.strokeStyle = `rgba(255,210,150,${1 - k})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(q.x, q.y, 4 + k * 30, 0, TAU); ctx.stroke(); }
+    for (const e of P.fx) { const k = Math.max(0, (t - e.t0) / 1.4), q = S(e.x, e.y); glowAt(ctx, q.x, q.y, 10 + k * 40, '255,170,90', 0.9 * (1 - k)); ctx.strokeStyle = `rgba(255,210,150,${1 - k})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(q.x, q.y, 4 + k * 30, 0, TAU); ctx.stroke(); }
     // Heimkehr: die Heimatwelt leuchtet als Ziel
     if (P.want === 'home') { const h = homeLocal(), q = S(h.x, h.y), pr = (2.2 + state.planets[P.home].size * 0.75) * sz; P.hit = { x: q.x, y: q.y, r: pr + 16 }; ring(ctx, q.x, q.y, pr + 9, t); tag(ctx, q.x, q.y - pr - 18, state.planets[P.home].name); }
   }
