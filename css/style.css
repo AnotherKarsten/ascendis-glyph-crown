@@ -594,7 +594,7 @@ body:has(#modal-root.open .modal.event) #tutorial { display: none; }
 .tut-head b { color: var(--accent-2); }
 .tut-text { font-size: 13px; line-height: 1.5; color: #dbe4f5; }
 .tut-text b { color: #fff; }
-.tut-actions { display: flex; gap: 8px; align-items: center; margin-top: auto; }
+.tut-actions { display: flex; gap: 8px; align-items: center; margin-top: auto; white-space: nowrap; }
 .tut-wait { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--warn); }
 .tut-wait svg.i { animation: blink 1.4s infinite; }
 .tut-hl { position: relative; outline: 2px solid var(--gold) !important; outline-offset: 2px; animation: tutpulse 1.4s ease-in-out infinite; z-index: 2; }
@@ -1287,7 +1287,7 @@ svg.tree-tips .tl-end.ok.hot { stroke: rgba(95,211,138,0.5); }
 .arr-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 12px; }
 .arrival-modal .event-hero { padding-left: 16px; }
 .stance-box { display: grid; gap: 6px; margin-bottom: 8px; }
-.stance-box .seg-btn { display: inline-flex; align-items: center; gap: 6px; flex: 1; justify-content: center; color: var(--muted); font: inherit; font-weight: 600; }
+.stance-box .seg-btn { display: inline-flex; align-items: center; gap: 6px; flex: 1; justify-content: center; color: var(--muted); font: inherit; font-weight: 600; white-space: nowrap; font-size: 13px; min-width: 0; }
 .stance-box .seg-btn:first-child { border-radius: 10px 0 0 10px; } .stance-box .seg-btn:last-child { border-radius: 0 10px 10px 0; }
 .stance-box .seg-btn.on { color: var(--text); background: color-mix(in srgb, var(--accent) 20%, transparent); border-color: var(--accent); }
 .stance-box .seg-btn svg.i { width: 14px; height: 14px; }
@@ -2544,3 +2544,5 @@ body.prolog-out #topbar, body.prolog-out #side, body.prolog-out #end-turn-box { 
 .about .sub svg { width: 13px; height: 13px; vertical-align: -2px; }
 /* Schmalere Bildschirme: Einführungskasten über die Knöpfe Handlungsbedarf/Zug beenden heben, damit nichts überlappt */
 @media (max-width: 1400px) { #tutorial { bottom: 74px; } }
+/* Einführung rückt nach oben, wenn sie das gezeigte Element verdecken würde */
+#tutorial.tut-up { bottom: auto; top: 70px; }

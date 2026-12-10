@@ -701,7 +701,7 @@
         UI.pick = null;
         UI.view = { type: 'fleet', id: main.id }; Rn.R.sel = { type: 'fleet', id: main.id };
         UI.refresh(); paintShipIcons($('#side'));
-        Rn.R.destMode = true; document.body.classList.add('dest-mode'); UI.toast(T('setDestHint')); return;
+        if (ST.SysView.isOpen()) ST.SysView.close(); Rn.R.destMode = true; document.body.classList.add('dest-mode'); UI.toast(T('setDestHint')); return;
       }
       case 'split-open': { const fl = s.fleets.find(f => f.id === id); if (!fl) return; UI.pick = { id: fl.id, ships: Object.assign({}, fl.ships), open: true }; ST.Audio.sfx('click'); UI.renderSide(); paintShipIcons($('#side')); return; }
       case 'split-cancel': UI.pick = null; ST.Audio.sfx('click'); UI.renderSide(); paintShipIcons($('#side')); return;
@@ -715,7 +715,7 @@
       case 'dest-mode': {
         const fl = s.fleets.find(f => f.id === id);
         if (fl && fl.systemId != null && !UI.pickLabels(fl).n) { UI.toast(T('pickNoneToast'), 'bad'); return; }
-        Rn.R.destMode = true; document.body.classList.add('dest-mode'); UI.toast(T('setDestHint')); return;
+        if (ST.SysView.isOpen()) ST.SysView.close(); Rn.R.destMode = true; document.body.classList.add('dest-mode'); UI.toast(T('setDestHint')); return;
       }
       case 'stop-fleet': { const fl = s.fleets.find(f => f.id === id); if (fl) { fl.dest = null; snapToNearest(fl); } UI.refresh(); return; }
       case 'split': {

@@ -475,7 +475,7 @@
         <div class="owner-line">${factionChip(s, pl.owner)}${pl.home ? `<span class="tag">${T('homeworld')}</span>` : ''}<span class="tag" ${tip(T('tierSubTip', { n: D.tierCap(G.tier(pl)), r: Math.round(D.TIER_ROOM * (G.tier(pl) - 1) * 100) }))}>${I('planets')} ${T('tierName' + G.tier(pl))}</span></div>${planetTags(s, pl)}</div>
       ${attn}${issueBanner(s, pl)}${q.length ? queueBlock : ''}
       ${ST.HomeUI ? ST.HomeUI.raidCard(s, pl) + ST.HomeUI.chamberCard(s, pl) + ST.HomeUI.tasksCard(s, pl) : ''}${ruinCard(s, pl)}
-      <div class="section">${I('pop')}<h3>${T('workforce')}</h3><button class="btn small sec-link" data-action="alloc-reset" data-id="${pl.id}" ${tip(T('tipAllocReset'))}>↺ ${T('allocReset')}</button></div>${allocRows}
+      <div class="section alloc-head">${I('pop')}<h3>${T('workforce')}</h3><button class="btn small sec-link" data-action="alloc-reset" data-id="${pl.id}" ${tip(T('tipAllocReset'))}>↺ ${T('allocReset')}</button></div><div class="alloc-box">${allocRows}</div>
       <div class="section">${I('credits')}<h3>${T('taxRate')}</h3></div>
       <div class="slider-row" ${tip(T('taxHint'))}><label>${I('credits')}${T('taxRate')}</label><input type="range" min="0" max="50" step="1" value="${Math.round(f.taxRate * 100)}" data-action="tax"><span class="val">${Math.round(f.taxRate * 100)}&nbsp;%</span></div>`;
     }

@@ -6,31 +6,32 @@
   const T = (k, p) => ST.T(k, p);
 
   // manual: Weiter-Knopf; done: Bedingung, die den Schritt abschließt
+  // show: stellt die passende Ansicht her (beim Start des Schritts und über „Zeigen“); hl: was hervorgehoben wird; scroll: wohin gescrollt wird
   const STEPS = [
-    { id: 'welcome', manual: true },
-    { id: 'planet', manual: true, hl: '#side, .nav-home', before: () => { ST.UI.planetTab = 'overview'; openHome(); } },
-    { id: 'sysview', hl: '#map, .sys-star.sv-open', before: () => { ST.UI.planetTab = 'overview'; openHome(); }, done: () => !!ST.Tutorial.flags.sysview },
-    { id: 'build', hl: '.ptab[data-tab=build], [data-action=build][data-b=mine], [data-action=build][data-b=farm]', before: () => { ST.UI.planetTab = 'overview'; openHome(); }, done: s => { const h = s.planets[s.factions[0].home]; return h && h.queue.length > 0; } },
-    { id: 'research', hl: '#btn-research', before: () => ST.UI.closeModal(), done: s => ST.Tutorial.flags.research },
-    { id: 'researchPick', manual: true, hl: '.tree' },
-    { id: 'scout', hl: '[data-action=dest-mode]', before: () => { ST.UI.closeModal(); selectFleet('scout'); }, done: s => s.fleets.some(f => f.owner === 0 && f.dest != null) },
-    { id: 'endturn', hl: '#btn-end-turn', done: s => s.turn >= 2 },
+    { id: 'welcome', manual: true, show: () => { ST.UI.closeModal(); mapView(homeSys()); } },
+    { id: 'planet', manual: true, hl: '.alloc-box, .nav-home', show: () => { ST.UI.closeModal(); ST.UI.planetTab = 'overview'; openHome(); } },
+    { id: 'sysview', hl: '#map, .sys-star.sv-open', show: () => { ST.UI.closeModal(); ST.UI.planetTab = 'overview'; mapView(homeSys()); openHome(); }, done: () => !!ST.Tutorial.flags.sysview },
+    { id: 'build', hl: '.ptab[data-tab=build], [data-action=build][data-b=mine], [data-action=build][data-b=farm]', show: () => { ST.UI.closeModal(); if (ST.UI.planetTab !== 'build') ST.UI.planetTab = 'overview'; openHome(); }, done: s => { const h = s.planets[s.factions[0].home]; return h && h.queue.length > 0; } },
+    { id: 'research', hl: '#btn-research', show: () => ST.UI.closeModal(), done: s => ST.Tutorial.flags.research },
+    { id: 'researchPick', manual: true, hl: '.rl-row:has([data-b=sensors]), .rl-row.active, .tree', show: () => { if (!document.querySelector('#modal-root .research-modal')) ST.UI.openResearch(); } },
+    { id: 'scout', hl: '[data-action=dest-mode]', show: () => { ST.UI.closeModal(); selectFleet('scout'); }, done: s => s.fleets.some(f => f.owner === 0 && f.dest != null) },
+    { id: 'endturn', hl: '#btn-end-turn', show: () => { ST.UI.closeModal(); mapView(); } },
   ];
 
   // Tipps zur rechten Zeit: when(s) sagt, ob das Thema jetzt dran ist. Die Schritte des Pfads bringen ihren eigenen Tipp (p_<id>).
   const guideOn = () => !ST.HomeUI || ST.HomeUI.guideOn();
   const HINTS = [
-    { id: 'path', when: s => s.turn >= 2 },
-    { id: 'sciences', when: s => Object.values(s.factions[0].research.levels).some(v => v > 0) },
+    { id: 'path', go: 'path', when: s => s.turn >= 2 },
+    { id: 'sciences', go: 'research', when: s => Object.values(s.factions[0].research.levels).some(v => v > 0) },
     { id: 'battle', go: 'battery', when: s => !!s.factions[0].raid || (s.reports || []).some(r => r.a === 0 || r.d === 0) },
-    { id: 'attention', when: s => s.turn >= 4 && ST.Attention && ST.Attention.all(s).some(x => x.issues.some(i => i.id !== 'idle')) },
-    { id: 'goals', when: s => (s.factions[0].rank || 0) >= 1 },
+    { id: 'attention', go: 'attention', when: s => s.turn >= 4 && ST.Attention && ST.Attention.all(s).some(x => x.issues.some(i => i.id !== 'idle')) },
+    { id: 'goals', go: 'goals', when: s => (s.factions[0].rank || 0) >= 1 },
     { id: 'news', when: () => ST.UI.newsShowTurn != null },
     { id: 'hidden', when: s => s.settings.hidden && s.factions[0].research.levels.sensors >= 3 },
-    { id: 'comm', when: s => !guideOn() && s.turn >= 2 },
-    { id: 'empireHint', when: s => !guideOn() && ST.Home && ST.Home.windowOpen(s.factions[0]) },
-    { id: 'rivals', when: s => !guideOn() && s.factions[0].contacts.length > 0 },
-    { id: 'chronicle', when: s => !guideOn() && s.story && s.story.briefed != null },
+    { id: 'comm', go: 'comm', when: s => !guideOn() && s.turn >= 2 },
+    { id: 'empireHint', go: 'empire', when: s => !guideOn() && ST.Home && ST.Home.windowOpen(s.factions[0]) },
+    { id: 'rivals', go: 'rivals', when: s => !guideOn() && s.factions[0].contacts.length > 0 },
+    { id: 'chronicle', go: 'chronicle', when: s => !guideOn() && s.story && s.story.briefed != null },
     { id: 'pathDone', when: s => ST.Path && ST.Path.finished(s.factions[0]) },
   ];
 
@@ -40,21 +41,30 @@
     const s = ST.Main.state; const h = s.planets[s.factions[0].home];
     if (h && h.owner === 0) { ST.UI.view = { type: 'planet', id: h.id }; ST.Render.R.sel = { type: 'system', id: h.systemId }; ST.UI.renderSide(); ST.Main.paintShipIcons(document.getElementById('side')); }
   }
+  function homeSys() { const s = ST.Main.state, h = s.planets[s.factions[0].home]; return h && s.systems[h.systemId]; }
+  // Zur Sternenkarte: eine vergrößerte Systemansicht schließt, die Kamera fährt auf den Punkt (falls angegeben)
+  function mapView(pt) {
+    const R = ST.Render.R;
+    if (R.focus && !R.focus.closing && ST.SysView) { if (pt) Object.assign(R.focus.back, { x: pt.x, y: pt.y }); ST.SysView.close(); }
+    else if (R.focus && R.focus.closing) { if (pt) Object.assign(R.focus.back, { x: pt.x, y: pt.y }); }
+    else if (pt && ST.Render.glideTo) ST.Render.glideTo(pt.x, pt.y);
+  }
   function selectFleet(kind) {
     const s = ST.Main.state;
     const fl = s.fleets.find(f => f.owner === 0 && f.ships[kind] > 0 && f.dest == null) || s.fleets.find(f => f.owner === 0 && f.ships[kind] > 0);
-    if (!fl) return false;
+    if (!fl) { mapView(); return false; }
+    const sy = s.systems[fl.systemId];
+    mapView(sy);
     ST.UI.view = { type: 'fleet', id: fl.id }; ST.Render.R.sel = { type: 'fleet', id: fl.id };
-    const sy = s.systems[fl.systemId]; if (sy && ST.Render.centerOn) ST.Render.centerOn(sy.x, sy.y);
     ST.UI.refresh(); ST.Main.paintShipIcons(document);
     return true;
   }
   // „Zeigen“: führt zur passenden Stelle und hebt sie kurz hervor
   const GO = {
     build: () => { ST.UI.planetTab = 'build'; openHome(); return '[data-action=build]'; },
-    research: () => { ST.UI.openResearch(); return '.tree'; },
-    lag: () => { const s = state(), t = s.tutorial, lg = t.lagInfo && t.lagInfo[t.q[0] || ''] || Object.values(t.lagInfo || {}).pop(); if (!lg) { ST.UI.openResearch(); return '.tree'; } ST.UI.openResearch(); return `[data-action=set-research][data-b=${lg.b}]`; },
-    sensors: () => { ST.UI.openResearch(); return '.tree'; },
+    research: () => { ST.UI.openResearch(); return '.res-list, .tree'; },
+    lag: () => { const s = state(), t = s.tutorial, lg = t.lagInfo && t.lagInfo[t.q[0] || ''] || Object.values(t.lagInfo || {}).pop(); if (!lg) { ST.UI.openResearch(); return '.res-list, .tree'; } ST.UI.openResearch(); return `[data-action=set-research][data-b=${lg.b}]`; },
+    sensors: () => { ST.UI.openResearch(); return '.rl-row:has([data-b=sensors]), .tree'; },
     scout: () => { ST.UI.closeModal(); selectFleet('scout'); return '[data-action=dest-mode]'; },
     chamber: () => { ST.UI.planetTab = 'overview'; openHome(); return '.chamber-card'; },
     tasks: () => { ST.UI.planetTab = 'overview'; openHome(); return '.tasks-card'; },
@@ -63,25 +73,36 @@
     radar: () => { ST.UI.planetTab = 'build'; openHome(); return '[data-action=build][data-b=radar]'; },
     spaceport: () => { ST.UI.planetTab = 'build'; openHome(); return '[data-action=build][data-b=spaceport]'; },
     colony: () => { ST.UI.closeModal(); selectFleet('colony'); return '[data-action=colonize]'; },
+    path: () => { mapView(); return '#path-box'; },
+    attention: () => { mapView(); return '#idle-hint .attn'; },
+    goals: () => '#rank-box',
+    comm: () => '#btn-messages',
+    empire: () => '#btn-empire',
+    rivals: () => '#btn-diplomacy',
+    chronicle: () => '#btn-chronicle',
   };
   function go(key) {
     const fn = GO[key]; if (!fn) return;
     if (key !== 'research' && key !== 'sensors' && key !== 'lag') ST.UI.closeModal();
     const sel = fn();
-    setTimeout(() => flash(sel), 120);
+    // Die Oberfläche baut sich nach dem Wechsel neu auf: kurz warten, dann zeigen (ein zweiter Versuch, falls das Element noch fehlt)
+    setTimeout(() => { if (!flash(sel)) setTimeout(() => flash(sel), 400); }, 120);
   }
   function flash(sel) {
     const el = sel && document.querySelector(sel);
-    if (!el) return;
-    el.classList.add('tut-hl'); if (el.scrollIntoView) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    setTimeout(() => el.classList.remove('tut-hl'), 5000);
+    if (!el) return false;
+    el.classList.add('tut-hl'); reveal(el); setTimeout(placeBox, 600);
+    setTimeout(() => { el.classList.remove('tut-hl'); placeBox(); }, 5000);
+    return true;
   }
+  // Element sichtbar machen: in seiner Liste mittig scrollen (Seitenleiste, Fenster)
+  function reveal(el) { if (el && el.scrollIntoView && el.id !== 'map' && el.id !== 'side') el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' }); }
 
   function state() { return ST.Main.state; }
   function cur() { const s = state(); return s && s.tutorial && s.tutorial.active ? STEPS[s.tutorial.step] : null; }
   const tips = s => !!(s && s.tutorial && !s.tutorial.tipsOff);
 
-  function start(s) { s.tutorial = { active: true, step: 0, seen: {}, q: [] }; TU.flags = {}; render(); }
+  function start(s) { s.tutorial = { active: true, step: 0, seen: {}, q: [] }; TU.flags = {}; if (STEPS[0].show) STEPS[0].show(); render(); }
   // Einführung beenden: Kurzstart und Tipps sind aus; das ? am Pfad zeigt den Tipp zum aktuellen Ziel trotzdem
   function stop() { const s = state(); if (s && s.tutorial) { s.tutorial.active = false; s.tutorial.tipsOff = true; s.tutorial.q = []; } clearHighlight(); if (TU.el) TU.el.remove(); TU.el = null; }
   function tipsOff() { const s = state(); if (s && s.tutorial) { s.tutorial.tipsOff = true; s.tutorial.q = []; } closeBox(); update(); }
@@ -90,7 +111,7 @@
     s.tutorial.step++;
     if (s.tutorial.step >= STEPS.length) { s.tutorial.active = false; closeBox(); ST.UI.toast(T('tutDone'), 'good'); update(); return; }
     const st = STEPS[s.tutorial.step];
-    if (st.before) st.before();
+    if (st.show) st.show();
     ST.Audio && ST.Audio.sfx('select');
     render();
   }
@@ -145,7 +166,7 @@
       const k = b.dataset.tut;
       if (k === 'off') return tipsOff();
       s.tutorial.seen[id] = s.turn; s.tutorial.q.shift(); s.tutorial.forced = null; closeBox();
-      if (k === 'go') go(g);
+      if (k === 'go') { TU.quietUntil = Date.now() + 6000; go(g); }
       update();
     });
     TU.portrait = TU.el.querySelector('canvas');
@@ -153,7 +174,8 @@
     return true;
   }
   function closeBox() { if (TU.el) TU.el.remove(); TU.el = null; clearHighlight(); }
-  const busy = () => (ST.Main && ST.Main.turnRunning) || !!document.querySelector('#modal-root .modal');
+  // Nach „Zeigen“ ein paar Sekunden Ruhe, damit der nächste Tipp das Gezeigte nicht gleich wieder verdeckt
+  const busy = () => (ST.Main && ST.Main.turnRunning) || !!document.querySelector('#modal-root .modal') || Date.now() < (TU.quietUntil || 0);
 
   // ---------- Pfad „Nächster Schritt“: kleine Karte unten links ----------
   function rewardChips(r) { return Object.entries(r).map(([k, v]) => `<span class="pb-rw">${ST.icon(k === 'credits' ? 'credits' : k)}+${v}</span>`).join(''); }
@@ -209,20 +231,47 @@
         <div class="tut-text">${T('tut_' + st.id + (st.id === 'welcome' && s.prolog && s.prolog.done && !s.prolog.skipped ? 'P' : ''))}</div>
         <div class="tut-actions">
           ${st.manual ? `<button class="btn primary small" data-tut="next">${T('tutNext')}</button>` : `<span class="tut-wait">${ST.icon('goal')} ${T('tutWaiting')}</span>`}
+          ${st.hl ? `<button class="btn small" data-tut="show" ${ST.UI.tip(T('tutShowTip'))}>${ST.icon('next')} ${T('pathGo')}</button>` : ''}
           <span class="grow"></span>
           <button class="link" data-tut="stop">${T('tutSkip')}</button>
         </div>
       </div>`;
-    TU.el.querySelectorAll('[data-tut]').forEach(b => b.onclick = e => { e.stopPropagation(); b.dataset.tut === 'next' ? next() : (stop(), update()); });
+    TU.el.querySelectorAll('[data-tut]').forEach(b => b.onclick = e => { e.stopPropagation(); const k = b.dataset.tut; if (k === 'next') next(); else if (k === 'show') showStep(); else { stop(); update(); } });
     TU.portrait = TU.el.querySelector('canvas');
     highlight(st.hl);
   }
   function clearHighlight() { document.querySelectorAll('.tut-hl').forEach(e => e.classList.remove('tut-hl')); }
+  // „Zeigen“ im Kurzstart: Ansicht wiederherstellen und das Gemeinte erneut in den Blick rücken
+  function showStep() {
+    const st = cur(); if (!st) return;
+    if (st.show) st.show();
+    TU.revealed = null;
+    setTimeout(() => highlight(st.hl), 150);
+  }
   function highlight(sel) {
     clearHighlight();
     if (!sel) return;
-    // Je Teil der Liste das erste Element hervorheben (z. B. Knopf und Karte zugleich)
-    sel.split(',').map(x => document.querySelector(x.trim())).filter(Boolean).forEach((el, i) => { const fresh = !el.classList.contains('tut-hl-seen'); el.classList.add('tut-hl', 'tut-hl-seen'); if (!i && fresh && el.scrollIntoView) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); });
+    // Je Teil der Liste das erste Element hervorheben (z. B. Knopf und Karte zugleich).
+    // Das erste gefundene Element wird einmal je Schritt in den Blick gescrollt (auch wenn es erst später auftaucht).
+    const els = sel.split(',').map(x => document.querySelector(x.trim())).filter(Boolean);
+    els.forEach(el => el.classList.add('tut-hl'));
+    const s = state(), key = s && s.tutorial ? s.tutorial.step + ':' + sel : sel;
+    const first = els.find(el => el.id !== 'map' && el.id !== 'side');
+    if (first && TU.revealed !== key) { TU.revealed = key; reveal(first); setTimeout(placeBox, 600); }
+    placeBox();
+  }
+  // Verdeckt der Einführungskasten das Gezeigte, rückt er nach oben (und wieder zurück, wenn unten frei ist)
+  function placeBox() {
+    const box = TU.el; if (!box || !box.isConnected) return;
+    const up = box.classList.contains('tut-up');
+    if (!up) TU.downRect = box.getBoundingClientRect();
+    const d = TU.downRect; if (!d) return;
+    const hit = [...document.querySelectorAll('.tut-hl')].some(el => {
+      if (el.id === 'map' || el.id === 'side' || box.contains(el)) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.left < d.right && r.right > d.left && r.top < d.bottom && r.bottom > d.top;
+    });
+    if (hit !== up) box.classList.toggle('tut-up', hit);
   }
   function drawPortrait(t) {
     if (!TU.portrait || !TU.portrait.isConnected) return;
