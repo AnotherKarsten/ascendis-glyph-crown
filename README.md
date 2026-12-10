@@ -4,23 +4,30 @@
 
 <img src="bilder/de-titel.jpg" alt="Titelbild mit Hauptmenü" width="100%">
 
-Ein rundenbasiertes Strategiespiel im Weltraum, das direkt im Browser läuft. Du beginnst mit einer einzigen Welt, einem Späher und zwei alten Jägern. Bei Tunnelarbeiten unter der Hauptstadt sind Arbeiter auf ein Tor gestoßen, älter als alles, was dein Volk kennt. Dahinter liegen Glyphen, die noch niemand lesen kann.
+Ein rundenbasiertes Strategiespiel im Weltraum, direkt im Browser.
+
+Es ist Nacht über deiner Heimatwelt. Du fliegst Patrouille, Blau Zwei, neben deiner Staffelführerin Tessa Kade. Unten in der Hauptstadt liegt dein Vater im Sterben, Regent Aurel, und du denkst eigentlich nur an ihn. Dann meldet der Scanner im Trümmergürtel einen Stein, der dort nicht hingehört. Er ist über und über mit Zeichen bedeckt, und Piraten unter schwarzer Flagge bewachen ihn. Nach dem Gefecht schickt der Stein einen Lichtstrahl hinunter auf die Hauptstadt und zerfällt.
+
+Kaum gelandet, wirst du in den Palast gerufen. Dein Vater hat noch ein paar Worte für dich, dann schlägt die Glocke über dem Ratssaal achtmal. Am nächsten Morgen öffnet sich unter der Stadt eine Kammer, die seit Jahrtausenden verschlossen war. In ihrem Sockel ist eine Fassung, und sie hat genau die Form der Krone deines Vaters. Ein altes Kinderlied, das jeder in der Stadt kennt, hatte es immer gesagt: *Wenn der Stein im Gürtel spricht, trägt ein Kind des Himmels die Krone und führt uns hinaus zu den Sternen.*
 
 ## Worum es geht
 
-Am Anfang ist der Himmel klein. Deine Astronomen kennen nur die nächsten Sterne, und der Rat der Hauptstadt gibt den Aufbruch erst frei, wenn zu Hause alles läuft. Danach wird die Galaxis größer: Welten besiedeln, Forschung vorantreiben, Werften ausbauen, mit den anderen Völkern handeln oder Krieg führen.
+Von da an trägst du die Verantwortung für eine einzige Welt und einen Himmel, der noch sehr klein ist. Deine Astronomen kennen nur die nächsten Sterne. Mira Solen vom Rat beugt sich dem alten Recht, behält dich aber im Auge, und bevor die Flotte aufbrechen darf, will der Rat sehen, dass du zu Hause regieren kannst.
 
-Nebenher erzählt das Spiel die Chronik der Ithraner, eines Volkes, das lange vor allen anderen da war. Ihre Glyphensteine liegen über die Karte verstreut. Wer ein Kapitel zuerst entschlüsselt, behält den Vorteil. Die Geschichte selbst erfahren alle.
+Danach wird die Galaxis groß. Du baust Siedlungen zu Stadtwelten aus, schickst Kolonieschiffe voller Siedler los, forschst, rüstest deine Werften auf und triffst auf andere Völker. Mit manchen wirst du handeln, mit anderen wirst du kämpfen müssen.
+
+Und überall liegen weitere Steine. Sie gehören zur Chronik der Ithraner, eines Volkes, das lange vor allen anderen hier war und dann verschwand. Wer ein Kapitel als Erstes entschlüsselt, behält den Vorteil daraus. Die Geschichte selbst erfahren alle, auch deine Rivalen. Und wer am Ende vor dem steht, was die Ithraner zurückgelassen haben, muss entscheiden, was daraus wird.
 
 <img src="bilder/de-bauwerk.jpg" alt="Bauwerk mit eigener Szene" width="49%"> <img src="bilder/de-kampf.jpg" alt="Raumschlacht" width="49%">
 <img src="bilder/de-szene.jpg" alt="Ereignis mit Entscheidung" width="49%"> <img src="bilder/de-wunder.jpg" alt="Fertiges Weltwunder" width="49%">
 
 Was mir dabei wichtig war:
 
-- Die anderen Völker spielen nach denselben Regeln wie du und sehen nur, was ihre Sensoren erfassen. Auf „Schwer“ und „Brutal“ bekommen sie Ertragsboni, und das steht auch so im Menü.
-- Bei Ereignissen und Entscheidungen siehst du vorher, was du gewinnst und was es kostet.
-- Kämpfe laufen automatisch oder von Hand, mit Aufstellung, Schlachtbefehl und Rückzug.
-- Musik und Klänge erzeugt das Spiel selbst, während du spielst. Sie passen sich der Lage an.
+- Jede Entscheidung hat ihren Preis, und du siehst ihn, bevor du dich festlegst.
+- Besondere Momente bekommen eine eigene Szene: die erste Kolonie, ein fertiges Weltwunder, ein entschlüsseltes Kapitel. Der Alltag bleibt kurz und knapp.
+- Kämpfe kannst du laufen lassen oder selbst führen, mit Aufstellung, Schlachtbefehl und Rückzug, wenn es eng wird.
+- Musik und Klang entstehen beim Spielen und folgen dem, was gerade passiert.
+- Die anderen Völker spielen nach denselben Regeln wie du. Auf „Schwer“ und „Brutal“ bekommen sie mehr Ertrag, und das steht auch so im Menü.
 
 ## Spielen
 
@@ -74,23 +81,30 @@ Siehe [LICENSE.md](LICENSE.md). Kurz: Spielen ist ausdrücklich erlaubt, online 
 
 <img src="bilder/en-titel.jpg" alt="Title screen with main menu" width="100%">
 
-A turn-based space strategy game that runs right in your browser. You start with a single world, one scout and two old fighters. While digging a tunnel under the capital, workers ran into a gate older than anything your people know. Behind it are glyphs nobody can read yet.
+A turn-based space strategy game that runs right in your browser.
+
+It is night over your homeworld. You are flying patrol as Blue Two, next to your squadron leader Tessa Kade. Down in the capital your father, Regent Aurel, is dying, and he is all you can think about. Then your scanner picks up a stone in the debris belt that has no business being there. It is covered in symbols, and pirates flying the black flag are guarding it. After the fight the stone sends a beam of light down onto the capital and crumbles.
+
+The moment you land, you are called to the palace. Your father has a few last words for you, then the bell above the council hall strikes eight times. The next morning a chamber opens beneath the city, sealed for thousands of years. In its pedestal is a setting shaped exactly like your father's crown. An old nursery rhyme that everyone in the city knows had said it all along: *When the stone in the belt speaks, a child of the sky will wear the crown and lead us out to the stars.*
 
 ## What it is about
 
-At first the sky is small. Your astronomers only know the nearest stars, and the city council will not let you leave until things at home are in order. After that the galaxy opens up: settle new worlds, push research, expand your shipyards, trade with the other species or go to war with them.
+From that moment you are responsible for a single world and a sky that is still very small. Your astronomers only know the nearest stars. Mira Solen of the council bows to the old law but keeps a close eye on you, and before the fleet may leave, the council wants to see that you can rule at home.
 
-Alongside all this runs the chronicle of the Ithrans, a people who were here long before anyone else. Their glyph stones are scattered across the map. Whoever deciphers a chapter first keeps the advantage. The story itself is shared with everyone.
+Then the galaxy opens up. You turn settlements into city worlds, send out colony ships full of settlers, research, upgrade your shipyards and meet other peoples. Some you will trade with, others you will have to fight.
+
+And there are more stones out there. They belong to the chronicle of the Ithrans, a people who were here long before anyone else and then vanished. Whoever deciphers a chapter first keeps the advantage it brings. The story itself is shared with everyone, your rivals included. And whoever finally stands before what the Ithrans left behind will have to decide what becomes of it.
 
 <img src="bilder/en-bauwerk.jpg" alt="Building with its own scene" width="49%"> <img src="bilder/en-kampf.jpg" alt="Space battle" width="49%">
 <img src="bilder/en-szene.jpg" alt="Event with a decision" width="49%"> <img src="bilder/en-wunder.jpg" alt="Completed wonder" width="49%">
 
 A few things I cared about:
 
-- The other species play by the same rules you do and only see what their sensors pick up. On Hard and Brutal they get yield bonuses, and the menu says so.
-- With events and decisions you see up front what you gain and what it costs.
-- Battles run automatically or by hand, with formations, battle orders and retreat.
-- The game makes its own music and sound while you play, and both follow what is happening.
+- Every decision has a price, and you see it before you commit.
+- Special moments get a scene of their own: your first colony, a finished wonder, a deciphered chapter. Everyday news stays short.
+- Battles can run on their own or be led by you, with formations, battle orders and a retreat when things get tight.
+- Music and sound are made while you play and follow what is happening.
+- The other peoples play by the same rules you do. On Hard and Brutal they get higher yields, and the menu says so.
 
 ## Playing
 
