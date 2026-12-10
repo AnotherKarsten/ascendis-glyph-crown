@@ -631,6 +631,21 @@ body:has(#tutorial) #path-box { display: none; }
   .tbtn span { display: none; }
   .tbtn { padding: 0 9px; }
 }
+/* Zoom-Knöpfe nur auf Touch-Geräten, rechts über „Runde beenden“ */
+#zoom-box { display: none; position: absolute; right: 426px; bottom: 150px; z-index: 5; flex-direction: column; gap: 8px; }
+.zbtn { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; cursor: pointer; color: var(--text);
+  background: rgba(14,22,44,0.88); border: 1px solid var(--line-2); box-shadow: 0 6px 18px rgba(0,0,0,0.45); }
+.zbtn svg.i { width: 20px; height: 20px; }
+body.prolog #zoom-box { display: none !important; }
+/* Touch-Geräte: größere Tippflächen */
+@media (pointer: coarse) {
+  :root { --h-btn: 40px; --h-btn-s: 34px; }
+  #zoom-box { display: flex; }
+  #map { touch-action: none; }
+  .icon-btn { width: 36px; height: 36px; }
+}
+/* Schmale Karte (Tablet): „Nächster Schritt“ über die Zeile mit „Runde beenden“, damit nichts überlappt */
+@media (max-width: 1240px) { #path-box { bottom: 74px; } }
 @media (max-width: 1180px) {
   .brand { display: none; }
   .stat .lbl, .stat small { display: none; }
@@ -639,7 +654,7 @@ body:has(#tutorial) #path-box { display: none; }
 }
 @media (max-width: 900px) {
   #side { width: 330px; }
-  #end-turn-box { right: 346px; }
+  #end-turn-box, #zoom-box { right: 346px; }
   #path-box { width: 360px; }
   .research-stat .rs-name { display: none; }
   #rank-box .rk { display: none; }
@@ -2508,3 +2523,24 @@ body.prolog-out #topbar, body.prolog-out #side, body.prolog-out #end-turn-box { 
 #sv-chip .sub { display: inline-flex; align-items: center; gap: 6px; }
 @keyframes svIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 #tip .tip-foot { margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 6px; }
+
+/* Sprachwahl auf dem Titelbild und Fenster „Über das Spiel“ */
+.lang-seg { position: absolute; top: 18px; right: 18px; display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px; background: rgba(255,255,255,0.05); border: 1px solid var(--line-2); }
+.lang-seg > svg { width: 16px; height: 16px; margin: 0 4px 0 6px; color: var(--accent-2); flex: none; }
+.lang-seg button { padding: 4px 11px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--muted); background: none; border: 0; cursor: pointer; white-space: nowrap; }
+.lang-seg button:hover { color: var(--text, #fff); }
+.lang-seg button.on { background: var(--accent, #4da3ff); color: #04060d; }
+.title-card[data-view=setup] .lang-seg { display: none; }
+.title-foot .about-btn { flex: none; width: auto; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.title-foot .btn svg { width: 14px; height: 14px; }
+.about-modal { width: min(560px, 94vw); }
+.about p { font-size: 13px; line-height: 1.55; color: #c4cee2; margin: 6px 0 10px; }
+.about .about-ver { display: flex; align-items: center; gap: 10px; font-size: 15px; color: #fff; }
+.about-keys { width: 100%; border-collapse: collapse; margin: 4px 0 10px; font-size: 13px; }
+.about-keys td { padding: 5px 4px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.about-keys td:last-child { text-align: right; }
+.about-keys kbd { font: inherit; font-size: 12px; padding: 2px 8px; border-radius: 6px; background: rgba(255,255,255,0.06); border: 1px solid var(--line-2); color: #dfe8f7; }
+.about a { color: var(--accent-2); }
+.about .sub svg { width: 13px; height: 13px; vertical-align: -2px; }
+/* Schmalere Bildschirme: Einführungskasten über die Knöpfe Handlungsbedarf/Zug beenden heben, damit nichts überlappt */
+@media (max-width: 1400px) { #tutorial { bottom: 74px; } }

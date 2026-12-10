@@ -1881,7 +1881,7 @@
     } else {
       const ok = G.canColonize(s, 0, pl);
       html += `<div><span>${I('food')}${T('food')}</span><b>${fmt(t.food * 100)}&nbsp;%</b></div><div><span>${I('ore')}${T('ore')}</span><b>${fmt(t.ore * 100)}&nbsp;%</b></div>
-        <div><span>${I('crystal')}${T('crystal')}</span><b>${fmt(t.crystal * 100)}&nbsp;%</b></div><div><span>${I('pop')}${T('pop')} max.</span><b>${fmt(G.maxPop(s, pl), 1)}</b></div>`;
+        <div><span>${I('crystal')}${T('crystal')}</span><b>${fmt(t.crystal * 100)}&nbsp;%</b></div><div><span>${I('pop')}${T('popMaxS')}</span><b>${fmt(G.maxPop(s, pl), 1)}</b></div>`;
       html += `</div><p class="hint ${ok ? 'good' : ''}">${I(ok ? 'check' : 'lock')} ${ok ? T('colonizeHint') : T('notColonizable', { n: t.tech })}</p><div>`;
     }
     html += '</div>';
@@ -3041,10 +3041,29 @@
         <label class="check"><input type="checkbox" data-action="log-auto" ${ST.Save.getPref('logAuto', false) ? 'checked' : ''}> ${T('logAutoPref')}</label>
         <div class="slider-row"><label>${T('language')}</label><select data-action="lang">
           <option value="de" ${ST.i18n.lang === 'de' ? 'selected' : ''}>Deutsch</option><option value="en" ${ST.i18n.lang === 'en' ? 'selected' : ''}>English</option></select></div>
-        <div class="actions"><button class="btn" data-action="restart-tutorial">${I('help')} ${T('restartTutorial')}</button></div>
+        <div class="actions"><button class="btn" data-action="restart-tutorial">${I('help')} ${T('restartTutorial')}</button><button class="btn" data-action="about">${I('info')} ${T('tmAbout')}</button></div>
         <div class="section">${I('help')}<h3>${T('help')}</h3></div><div class="help">${T('helpText')}</div>
         <div class="actions"><button class="btn danger" data-action="quit">${T('quitToTitle')}</button></div>
       </div></div>`, 'wide');
+  }
+
+  // ---------- Über das Spiel: Version, Steuerung, Spielstände, Datenschutz ----------
+  function openAbout() {
+    const keys = [['kMap', 'kMapH'], ['kSel', 'kSelH'], ['kSys', 'kSysH'], ['kSend', 'kSendH'], ['kEnd', 'kEndH'], ['kWin', 'F, D, N, S'], ['kHome', 'H, I'], ['kEsc', 'kEscH']];
+    const url = 'https://anotherkarsten.github.io/ascendis-glyph-crown/';
+    openModal(`${modalHead(T('tmAbout'), 'info')}
+      <div class="about">
+        <p class="about-ver"><b>Ascendis: Glyph Crown</b> <span class="tag">${T('aboutVersion', { v: ST.VERSION || '?' })}</span></p>
+        <p>${T('aboutIntro')}</p>
+        <div class="section">${I('menu')}<h3>${T('aboutKeys')}</h3></div>
+        <table class="about-keys">${keys.map(([a, b]) => `<tr><td>${T(a)}</td><td><kbd>${/^k[A-Z]/.test(b) ? T(b) : b}</kbd></td></tr>`).join('')}</table>
+        <div class="section">${I('messages')}<h3>${T('aboutSaves')}</h3></div>
+        <p>${T('aboutSavesText')}</p>
+        <div class="section">${I('lock')}<h3>${T('aboutPrivacy')}</h3></div>
+        <p>${T('aboutPrivacyText')}</p>
+        <p class="sub">${I('globe')} ${T('aboutWeb')}: <a href="${url}" target="_blank" rel="noopener">${url.replace('https://', '')}</a></p>
+      </div>
+      <div class="actions"><button class="btn primary" data-action="close-modal">${T('continue')}</button></div>`, 'about-modal');
   }
 
   // ---------- Finale: Abspann mit Szene, Zeitraffer des Reichs, größten Momenten und Bilanz ----------
@@ -3547,6 +3566,10 @@
       box.style.left = x + 'px'; box.style.top = y + 'px';
     };
     document.addEventListener('mousemove', e => { if (box.classList.contains('show') && !box.dataset.map) placeTip(e.clientX, e.clientY); });
+    // Touch: ein Tippen zeigt den Hinweis, das nächste Tippen irgendwo schließt ihn; nach 5 s geht er von selbst
+    let tipTimer = null;
+    document.addEventListener('touchstart', () => { box.classList.remove('show'); delete box.dataset.map; cur = null; clearTimeout(tipTimer); }, { passive: true, capture: true });
+    document.addEventListener('touchend', () => { clearTimeout(tipTimer); tipTimer = setTimeout(() => { box.classList.remove('show'); cur = null; }, 5000); }, { passive: true, capture: true });
     // Ohne Hilfetexte (Einstellungen) zeigt der Zeiger auch kein Fragezeichen
     const tipsPref = () => document.body.classList.toggle('no-tips', !ST.Save.getPref('tooltips', true));
     tipsPref(); UI.tipsPref = tipsPref;
@@ -3588,7 +3611,7 @@
 
   ST.UI = Object.assign(UI, {
     $, esc, toast, renderTopbar, renderSide, refresh, openModal, closeModal, seqPromise, seqGate, seqRelease, seqClick, peekModal, unpeekModal, modalHead, openResearch, openDiplomacy,
-    openMessages, openStats, drawChart, openMenu, showGameOver, showNews, maybeBroadcast, showBroadcast, newsMode, showUnlock, showInventions, showLabReport, updateLabBits, labPanel, unlockName, showWonder, showEvent, showEventResult, playEvent, showArrivals, showDiscovery, fleetPickOf: fleetPick, pickLabels, showColony, showMoment, showLore, openLore, showChapter, pickChapter, showBriefing, showActTrailer, mailFromMsgs, mailBanner, urgentGate, openComm, mailArch, mailAllRead, mailOpen, mailAtt, mailUnread, showSplinter, showInterlude, showTask, showRumorDone, showOmen, showMission, showChoice, showChoiceResult, openChronicle, factionChip, messageText, costHtml, openGoals, showRankUp, showHonors, openEmpire, openBuildingDetail, openShipDetail, openShipRegister,
+    openMessages, openStats, drawChart, openMenu, openAbout, showGameOver, showNews, maybeBroadcast, showBroadcast, newsMode, showUnlock, showInventions, showLabReport, updateLabBits, labPanel, unlockName, showWonder, showEvent, showEventResult, playEvent, showArrivals, showDiscovery, fleetPickOf: fleetPick, pickLabels, showColony, showMoment, showLore, openLore, showChapter, pickChapter, showBriefing, showActTrailer, mailFromMsgs, mailBanner, urgentGate, openComm, mailArch, mailAllRead, mailOpen, mailAtt, mailUnread, showSplinter, showInterlude, showTask, showRumorDone, showOmen, showMission, showChoice, showChoiceResult, openChronicle, factionChip, messageText, costHtml, openGoals, showRankUp, showHonors, openEmpire, openBuildingDetail, openShipDetail, openShipRegister,
     vmCall, vframe, replyBox, showPatentMedal, setupTooltips, mapTip, systemTipHtml, face, speciesOf, collectCanvases, tip, unreadCount, starsHtml, openWarTable, figure, voiceBox, eventFx, reqText,
   });
   // Fensterstapel: ein Fenster, das aus einem anderen geöffnet wird, legt sich darüber.

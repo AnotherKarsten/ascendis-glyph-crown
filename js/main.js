@@ -31,6 +31,7 @@
         <div class="title-head">
           <h1 class="logo">ASCENDIS<span>GLYPH CROWN</span></h1>
           <p class="tagline">${T('tagline')}</p>
+          <div class="lang-seg">${I('globe')}${[['de', 'Deutsch'], ['en', 'English']].map(([v, n]) => `<button class="${ST.i18n.lang === v ? 'on' : ''}" data-action="lang-set" data-v="${v}">${n}</button>`).join('')}</div>
         </div>
         <section class="tv tv-menu">
           ${auto ? `<button class="continue-card" data-action="continue" style="--c:${auto.color || myColor}">
@@ -45,7 +46,7 @@
             <label class="menu-item">${I('send')}<span><b>${T('importGame')}</b><small>${T('tmImportSub')}</small></span><input type="file" accept=".json,application/json" data-action="import" hidden></label>
           </nav>
           <div class="title-foot">
-            <label class="lang">${I('diplomacy')}<select data-action="lang"><option value="de" ${ST.i18n.lang === 'de' ? 'selected' : ''}>Deutsch</option><option value="en" ${ST.i18n.lang === 'en' ? 'selected' : ''}>English</option></select></label>
+            <button class="btn small about-btn" data-action="about">${I('info')} ${T('tmAbout')}</button>
             <span class="sub">${T('tmLocal')}</span>
           </div>
         </section>
@@ -474,6 +475,14 @@
     });
   }
 
+  function setLang(v) {
+    const s = M.state;
+    ST.i18n.lang = v; ST.Save.setPref('lang', v);
+    document.documentElement.lang = v;
+    applyStaticTexts();
+    if (s) { UI.refresh(); paintShipIcons(document); UI.openMenu(); } else showTitle();
+  }
+
   // ---------- Aktionen (Klicks auf data-action) ----------
   function handleAction(el, ev) {
     const a = el.dataset.action, s = M.state;
@@ -485,6 +494,8 @@
       case 'title-load': openTitleLoad(); return;
       case 'title-new': showTitleView('setup'); return;
       case 'title-back': showTitleView('menu'); return;
+      case 'about': UI.openAbout(); return;
+      case 'lang-set': if (el.dataset.v !== ST.i18n.lang) setLang(el.dataset.v); return;
       case 'quit': UI.closeModal(); showTitle(); return;
       case 'quit-now': UI.closeModal(); showTitle(); return;
       case 'open-research': UI.openResearch(); return;
@@ -565,6 +576,7 @@
       case 'build-wonder': if (G.enqueue(s, s.planets[id], 'wonder', el.dataset.w)) { ST.Audio.sfx('build'); UI.refresh(); } else ST.Audio.sfx('error'); paintShipIcons($('#side')); return;
       case 'system-view': ST.SysView.open(id); return;
       case 'sv-close': ST.SysView.close(); return;
+      case 'map-zoom': M.zoomMap(+el.dataset.dir > 0 ? 1.4 : 1 / 1.4); return;
       case 'tier-up': if (G.enqueue(s, s.planets[id], 'tier', 'tier')) { ST.Audio.sfx('build'); UI.refresh(); } else ST.Audio.sfx('error'); return;
       case 'colony-load': UI.colonyLoad = el.dataset.load; ST.Save.setPref('colonyLoad', UI.colonyLoad); UI.refresh(); paintShipIcons($('#side')); return;
       case 'build-ship': if (G.enqueue(s, s.planets[id], 'ship', el.dataset.c, el.dataset.load)) { ST.Audio.sfx('build'); if (el.dataset.close) UI.closeModal(); UI.refresh(); } else ST.Audio.sfx('error'); paintShipIcons($('#side')); return;
@@ -823,10 +835,7 @@
     } else if (a === 'always-auto') {
       s.settings.autoCombat = el.checked;
     } else if (a === 'lang') {
-      ST.i18n.lang = el.value; ST.Save.setPref('lang', el.value);
-      document.documentElement.lang = el.value;
-      applyStaticTexts();
-      if (s) { UI.refresh(); paintShipIcons(document); UI.openMenu(); } else showTitle();
+      setLang(el.value);
     } else if (a === 'import') {
       const file = el.files[0]; if (!file) return;
       ST.Save.importFile(file).then(st => { startGame(st); ST.Save.autosave(st); UI.toast(T('loaded'), 'good'); })
@@ -880,12 +889,22 @@
       select(hit);
     });
     // Doppelklick auf ein System oder einen Planeten: Systemansicht
-    c.addEventListener('dblclick', () => {
+    c.addEventListener('dblclick', () => { if (M.state) openSysAt(Rn.hitTest(M.state, Rn.R.mouse.x, Rn.R.mouse.y)); });
+    function zoomMap(f) {
+      if (Rn.R.focus) { if (f < 1) ST.SysView.close(); return; }
+      const r = c.getBoundingClientRect(), mx = r.width / 2, my = r.height / 2;
+      const before = Rn.toWorld(mx, my);
+      Rn.R.camTarget = null; Rn.R.cam.zoom *= f;
+      if (M.state) Rn.clampCam(M.state);
+      const after = Rn.toWorld(mx, my);
+      Rn.R.cam.x += before.x - after.x; Rn.R.cam.y += before.y - after.y;
+    }
+    M.zoomMap = zoomMap;
+    function openSysAt(hit) {
       if (!M.state || Rn.R.destMode || document.body.classList.contains('prolog')) return;
-      const hit = Rn.hitTest(M.state, Rn.R.mouse.x, Rn.R.mouse.y);
       const sid = hit && (hit.type === 'system' ? hit.id : (hit.type === 'planet' || hit.type === 'idle') ? M.state.planets[hit.id].systemId : null);
       if (sid != null && !ST.SysView.isOpen()) ST.SysView.open(sid);
-    });
+    }
     c.addEventListener('wheel', e => {
       e.preventDefault(); Rn.R.camTarget = null;
       if (Rn.R.focus) { if (e.deltaY > 0) ST.SysView.close(); return; }
@@ -896,9 +915,54 @@
       Rn.R.cam.x += before.x - after.x; Rn.R.cam.y += before.y - after.y;
     }, { passive: false });
     // Touch: ein Finger verschiebt, Tippen wählt
-    c.addEventListener('touchstart', e => { const t = e.touches[0]; M.drag = { x: t.clientX, y: t.clientY, cx: Rn.R.cam.x, cy: Rn.R.cam.y, moved: false, button: 0 }; const r = c.getBoundingClientRect(); Rn.R.mouse = { x: t.clientX - r.left, y: t.clientY - r.top }; }, { passive: true });
-    c.addEventListener('touchmove', e => { const t = e.touches[0]; if (!M.drag || Rn.R.focus) return; const dx = t.clientX - M.drag.x, dy = t.clientY - M.drag.y; if (Math.abs(dx) + Math.abs(dy) > 6) M.drag.moved = true; Rn.R.cam.x = M.drag.cx - dx / Rn.R.cam.zoom; Rn.R.cam.y = M.drag.cy - dy / Rn.R.cam.zoom; }, { passive: true });
-    c.addEventListener('touchend', () => { const d = M.drag; M.drag = null; if (d && !d.moved && M.state) { const hit = Rn.hitTest(M.state, Rn.R.mouse.x, Rn.R.mouse.y); if (Rn.R.destMode) sendSelectedTo(hit); else select(hit); } });
+    // Touch: ein Finger verschiebt, zwei Finger zoomen (Zusammenziehen in der Systemansicht führt zurück zur Karte)
+    const local = t => { const r = c.getBoundingClientRect(); return { x: t.clientX - r.left, y: t.clientY - r.top }; };
+    const pinchOf = e => { const a = local(e.touches[0]), b = local(e.touches[1]); return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, m: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } }; };
+    c.addEventListener('touchstart', e => {
+      Rn.R.camTarget = null;
+      if (e.touches.length >= 2) {
+        const p = pinchOf(e);
+        M.drag = { pinch: true, d0: p.d, z0: Rn.R.cam.zoom, w: Rn.toWorld(p.m.x, p.m.y), moved: true };
+        return;
+      }
+      const t = e.touches[0]; M.drag = { x: t.clientX, y: t.clientY, cx: Rn.R.cam.x, cy: Rn.R.cam.y, moved: false, button: 0 }; Rn.R.mouse = local(t);
+    }, { passive: true });
+    c.addEventListener('touchmove', e => {
+      const d = M.drag; if (!d) return;
+      if (d.pinch) {
+        if (e.touches.length < 2) return;
+        const p = pinchOf(e);
+        if (Rn.R.focus) { if (p.d < d.d0 * 0.7) { ST.SysView.close(); M.drag = null; } return; }
+        Rn.R.cam.zoom = d.z0 * p.d / d.d0;
+        if (M.state) Rn.clampCam(M.state);
+        const now = Rn.toWorld(p.m.x, p.m.y);
+        Rn.R.cam.x += d.w.x - now.x; Rn.R.cam.y += d.w.y - now.y;
+        if (M.state) Rn.clampCam(M.state);
+        return;
+      }
+      const t = e.touches[0]; if (Rn.R.focus) return;
+      const dx = t.clientX - d.x, dy = t.clientY - d.y; if (Math.abs(dx) + Math.abs(dy) > 6) d.moved = true;
+      Rn.R.cam.x = d.cx - dx / Rn.R.cam.zoom; Rn.R.cam.y = d.cy - dy / Rn.R.cam.zoom;
+      if (M.state) Rn.clampCam(M.state);
+    }, { passive: true });
+    // Tippen erledigt alles selbst: ohne preventDefault schickt der Browser danach noch Maus-Ereignisse,
+    // die dasselbe System ein zweites Mal wählen und einen Hinweis stehen lassen. Doppeltippen öffnet die Systemansicht.
+    let lastTap = null;
+    c.addEventListener('touchend', e => {
+      const d = M.drag;
+      if (d && d.pinch) { if (e.touches.length === 0) M.drag = null; if (e.cancelable) e.preventDefault(); return; }
+      M.drag = null;
+      if (!d || d.moved || !M.state) return;
+      if (e.cancelable) e.preventDefault();
+      const { x, y } = Rn.R.mouse, now = performance.now();
+      const hit = Rn.hitTest(M.state, x, y);
+      if (Rn.R.destMode) { sendSelectedTo(hit); lastTap = null; return; }
+      const dbl = lastTap && now - lastTap.t < 400 && Math.hypot(x - lastTap.x, y - lastTap.y) < 30;
+      lastTap = dbl ? null : { t: now, x, y };
+      if (dbl) { openSysAt(hit); return; }
+      if (!hit && ST.SysView.isOpen()) { if (ST.SysView.outside(x, y)) ST.SysView.close(); return; }
+      select(hit);
+    }, { passive: false });
 
     window.addEventListener('keydown', e => {
       if (!M.state || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
@@ -1085,7 +1149,7 @@
     document.querySelectorAll('[data-t]').forEach(el => { el.textContent = T(el.dataset.t); });
     document.querySelectorAll('[data-icon]').forEach(el => {
       if (!el.querySelector('svg')) el.insertAdjacentHTML('afterbegin', ST.icon(el.dataset.icon));
-      el.title = el.textContent.trim();
+      el.title = el.dataset.tTitle ? T(el.dataset.tTitle) : el.textContent.trim();
     });
     document.title = T('appTitle');
   }

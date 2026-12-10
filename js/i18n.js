@@ -110,8 +110,7 @@
     helpText: '<p><b>Ziel:</b> Besiege alle Gegner, kontrolliere 60 % aller Planeten oder habe beim Rundenlimit die meisten Punkte.</p>' +
       '<p><b>Karte:</b> Ziehen zum Verschieben, Mausrad zum Zoomen. Klick wählt System oder Flotte. Rechtsklick auf ein System schickt die gewählte Flotte dorthin.</p>' +
       '<p><b>Planeten:</b> Verteile die Bevölkerung auf Landwirtschaft, Bergbau, Industrie und Forschung. Industrie baut Gebäude und Schiffe.</p>' +
-      '<p><b>Kampf:</b> Treffen Flotten auf Gegner, wählst du automatischen oder manuellen Kampf. Zerstöre die Planetenabwehr, dann kannst du mit Truppentransportern einmarschieren.</p>' +
-      '<p><b>Tasten:</b> Enter = Zug beenden, F = Forschung, D = Diplomatie, N = Nachrichten, S = Statistik, Esc = Schließen, zurück zur Übersicht, Menü.</p>',
+      '<p><b>Kampf:</b> Treffen Flotten auf Gegner, wählst du automatischen oder manuellen Kampf. Zerstöre die Planetenabwehr, dann kannst du mit Truppentransportern einmarschieren.</p>',
     // Ende
     gameOverWin: 'Sieg!', gameOverLose: 'Niederlage', reason_conquest: 'Alle Gegner sind besiegt.', reason_dominance: 'Du kontrollierst 60 % der Galaxie.',
     reason_turns: 'Das Rundenlimit ist erreicht.', reason_defeat: 'Dein Volk wurde ausgelöscht.', finalScore: 'Endpunktzahl: {n}',
@@ -216,8 +215,7 @@
     helpText: '<p><b>Goal:</b> Defeat all rivals, control 60% of all planets, or have the highest score at the turn limit.</p>' +
       '<p><b>Map:</b> Drag to pan, mouse wheel to zoom. Click selects a system or fleet. Right-click a system to send the selected fleet there.</p>' +
       '<p><b>Planets:</b> Split the population between farming, mining, industry and research. Industry builds buildings and ships.</p>' +
-      '<p><b>Combat:</b> When fleets meet enemies you choose automatic or manual combat. Destroy planet defences, then invade with troop transports.</p>' +
-      '<p><b>Keys:</b> Enter = end turn, F = research, D = diplomacy, N = messages, S = statistics, Esc = close, back to overview, menu.</p>',
+      '<p><b>Combat:</b> When fleets meet enemies you choose automatic or manual combat. Destroy planet defences, then invade with troop transports.</p>',
     gameOverWin: 'Victory!', gameOverLose: 'Defeat', reason_conquest: 'All rivals have been defeated.', reason_dominance: 'You control 60% of the galaxy.',
     reason_turns: 'The turn limit has been reached.', reason_defeat: 'Your species has been wiped out.', finalScore: 'Final score: {n}',
     aiThinking: '{name} is moving …', endTurnConfirm: 'Some planets have nothing queued. End turn anyway?',
@@ -773,7 +771,7 @@
     labNext: 'Weiter im Labor:', invNear: 'Durchbruch steht bevor: {list}',
     inventionKicker: 'Durchbruch!', inventionMany: '{n} Erfindungen', inventionIntro: 'Unsere Forscher haben es geschafft, das ist neu:',
     msgInvented: 'Neue Erfindung: {item}. Ab sofort einsatzbereit.',
-    computerLvl: 'Feuerleitrechner Stufe {n}', maxPopShort: 'max. Bevölkerung',
+    computerLvl: 'Feuerleitrechner Stufe {n}', maxPopShort: 'max. Bevölkerung', popMaxS: 'Max. Bevölk.',
     // Planeteneigenschaften
     richWorld: 'Reich', poorWorld: 'Arm', neutronStar: 'Neutronenstern', artificialWorld: 'Künstlich', terraformedTag: 'Terraformt', plagueTag: 'Seuche',
     tipRich: 'Reiche Welt: doppelte Erz- und Kristallförderung, +25 % Industrie.', tipPoor: 'Arme Welt: halbe Erz- und Kristallförderung, −20 % Industrie.',
@@ -896,7 +894,7 @@
     labNext: 'Still in the lab:', invNear: 'Breakthrough imminent: {list}',
     inventionKicker: 'Breakthrough!', inventionMany: '{n} inventions', inventionIntro: 'Your researchers have developed something new:',
     msgInvented: 'Invention: {item} is now available.',
-    computerLvl: 'Fire control level {n}', maxPopShort: 'max. population',
+    computerLvl: 'Fire control level {n}', maxPopShort: 'max. population', popMaxS: 'Max. pop.',
     richWorld: 'Rich', poorWorld: 'Poor', neutronStar: 'Neutron star', artificialWorld: 'Artificial', terraformedTag: 'Terraformed', plagueTag: 'Plague',
     tipRich: 'Rich world: double ore and crystal output, +25% industry.', tipPoor: 'Poor world: half ore and crystal output, −20% industry.',
     tipNeutron: 'At a neutron star: a neutron forge can be built here.', tipArtificial: 'World created by a citadel.',
@@ -1440,12 +1438,24 @@
   const LANGS = { de, en };
   Object.assign(de, {
     tmNewSub: 'Volk, Galaxie und Gegner wählen', tmLoadSub: '{n} gespeicherte Spielstände', tmLoadNone: 'Noch keine gespeicherten Spielstände',
+    tmAbout: 'Über das Spiel', aboutVersion: 'Version {v}', aboutIntro: 'Ein rundenbasiertes Strategiespiel im Weltraum. Du führst eine junge Weltraummacht von der Heimatwelt hinaus in die Galaxis, triffst andere Völker und folgst den Spuren der Ithraner.',
+    aboutKeys: 'Steuerung', aboutSaves: 'Spielstände', aboutPrivacy: 'Datenschutz', aboutWeb: 'Online spielen',
+    aboutSavesText: 'Das Spiel speichert nach jeder Runde automatisch, dazu gibt es zehn Speicherplätze im Spielmenü. Alles liegt im Speicher deines Browsers auf diesem Gerät. Wer dort die Websitedaten löscht, löscht auch die Spielstände. Mit Exportieren bekommst du eine Datei zum Sichern oder zum Umziehen auf einen anderen Rechner.',
+    aboutPrivacyText: 'Das Spiel sendet nichts ins Netz. Keine Konten, keine Werbung, keine Cookies, kein Tracking.',
+    kMap: 'Karte verschieben, zoomen', kMapH: 'Ziehen, Mausrad', kSel: 'System, Planet oder Flotte wählen', kSelH: 'Linksklick', kSys: 'System groß ansehen', kSysH: 'Doppelklick',
+    kSend: 'Flotte losschicken', kSendH: 'Rechtsklick auf ein System', kEnd: 'Zug beenden', kEndH: 'Enter', kWin: 'Forschung, Diplomatie, Nachrichten, Statistik', kHome: 'Heimatwelt, Imperium', kEsc: 'Menü, Fenster schließen', kEscH: 'Esc',
     tmImportSub: 'Spielstand-Datei (.json) öffnen', tmLocal: 'Spielstände bleiben auf diesem Rechner. Exportieren geht im Spielmenü.',
     tmYourSpecies: 'Dein Volk', tmSystems: '{n} Sternsysteme', tmBalanced: 'Ausgeglichen', tmPlanets: '{n} Planeten',
     tmRivals: '{n} rivalisierende Völker. Wer genau dir begegnet, wird bei jedem Spiel neu ausgelost.', tmTutorial: 'Mit Tutorial starten',
   });
   Object.assign(en, {
     tmNewSub: 'Choose species, galaxy and rivals', tmLoadSub: '{n} saved games', tmLoadNone: 'No saved games yet',
+    tmAbout: 'About the game', aboutVersion: 'Version {v}', aboutIntro: 'A turn-based space strategy game. You lead a young spacefaring power from its homeworld out into the galaxy, meet other peoples and follow the traces of the Ithrans.',
+    aboutKeys: 'Controls', aboutSaves: 'Saved games', aboutPrivacy: 'Privacy', aboutWeb: 'Play online',
+    aboutSavesText: 'The game saves automatically after every turn, and the game menu has ten save slots. Everything is stored in your browser on this device. Clearing the site data there deletes your saves too. Export gives you a file to back up or to move to another computer.',
+    aboutPrivacyText: 'The game sends nothing over the network. No accounts, no ads, no cookies, no tracking.',
+    kMap: 'Move map, zoom', kMapH: 'Drag, mouse wheel', kSel: 'Select system, planet or fleet', kSelH: 'Left click', kSys: 'View a system up close', kSysH: 'Double click',
+    kSend: 'Send a fleet', kSendH: 'Right click on a system', kEnd: 'End turn', kEndH: 'Enter', kWin: 'Research, diplomacy, messages, statistics', kHome: 'Homeworld, empire', kEsc: 'Menu, close window', kEscH: 'Esc',
     tmImportSub: 'Open a save file (.json)', tmLocal: 'Saves stay on this computer. Export them from the in-game menu.',
     tmYourSpecies: 'Your species', tmSystems: '{n} star systems', tmBalanced: 'Balanced', tmPlanets: '{n} planets',
     tmRivals: '{n} rival species. Who exactly you meet is drawn anew for every game.', tmTutorial: 'Start with tutorial',
@@ -3723,12 +3733,12 @@
     repPlanetHit: '{planet}: {t} hits through the shield, {n} buildings damaged.', repPlanetHitPop: '{planet}: {t} hits through the shield, {n} buildings damaged, {p} M inhabitants lost.',
   });
   Object.assign(de, {
-    svOpen: 'System', svOpenTip: 'Das System auf der Karte groß aufzoomen: Planeten, Verkehr und Flotten. Geht auch per Doppelklick.',
+    svOpen: 'System', svOpenTip: 'Das System auf der Karte groß aufzoomen: Planeten, Verkehr und Flotten. Geht auch per Doppelklick oder Doppeltippen.', zoomIn: 'Karte vergrößern', zoomOut: 'Karte verkleinern',
     svPlanets: '{n} Planeten', svPlanetsOne: '1 Planet', svHint: 'Klick daneben oder Esc: zurück', svToMap: 'Zur Karte', svDblTip: 'Doppelklick: System groß ansehen', svCloseTip: 'Zurück zur ganzen Karte (Esc, Mausrad oder Klick neben das System)',
     svFree: 'frei, besiedelbar',
   });
   Object.assign(en, {
-    svOpen: 'System', svOpenTip: 'Zoom into the system on the map: planets, traffic and fleets. Double-click works too.',
+    svOpen: 'System', svOpenTip: 'Zoom into the system on the map: planets, traffic and fleets. Double-click or double-tap works too.', zoomIn: 'Zoom in', zoomOut: 'Zoom out',
     svPlanets: '{n} planets', svPlanetsOne: '1 planet', svHint: 'Click outside or Esc: back', svToMap: 'To the map', svDblTip: 'Double-click: view the system up close', svCloseTip: 'Back to the full map (Esc, mouse wheel or click outside the system)',
     svFree: 'free, can be settled',
   });

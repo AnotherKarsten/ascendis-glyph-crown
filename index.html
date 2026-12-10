@@ -36,6 +36,10 @@
         <span id="idle-hint"></span>
         <button id="btn-end-turn" class="btn primary end-turn" data-action="top" data-icon="next"><span data-t="btnEndTurn"></span></button>
       </div>
+      <div id="zoom-box">
+        <button class="zbtn" data-action="map-zoom" data-dir="1" data-icon="plus" data-t-title="zoomIn"></button>
+        <button class="zbtn" data-action="map-zoom" data-dir="-1" data-icon="minus" data-t-title="zoomOut"></button>
+      </div>
       <div id="turn-overlay"></div>
     </main>
   </div>
@@ -44,6 +48,7 @@
   <div id="toasts"></div>
 
   <!-- Reihenfolge wichtig: einfache Skripte, damit das Spiel per Doppelklick (file://) läuft -->
+  <script src="js/version.js"></script>
   <script src="js/data.js"></script>
   <script src="js/i18n.js"></script>
   <script src="js/icons.js"></script>
