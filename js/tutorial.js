@@ -15,7 +15,7 @@
     { id: 'research', hl: '#btn-research', show: () => ST.UI.closeModal(), done: s => ST.Tutorial.flags.research },
     { id: 'researchPick', manual: true, hl: '.rl-row:has([data-b=sensors]), .rl-row.active, .tree', show: () => { if (!document.querySelector('#modal-root .research-modal')) ST.UI.openResearch(); } },
     { id: 'scout', hl: '[data-action=dest-mode]', show: () => { ST.UI.closeModal(); selectFleet('scout'); }, done: s => s.fleets.some(f => f.owner === 0 && f.dest != null) },
-    { id: 'endturn', hl: '#btn-end-turn', show: () => { ST.UI.closeModal(); mapView(); } },
+    { id: 'endturn', hl: '#btn-end-turn', show: () => { ST.UI.closeModal(); mapView(); }, done: s => s.turn >= 2 },
   ];
 
   // Tipps zur rechten Zeit: when(s) sagt, ob das Thema jetzt dran ist. Die Schritte des Pfads bringen ihren eigenen Tipp (p_<id>).
