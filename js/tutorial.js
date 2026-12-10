@@ -32,6 +32,7 @@
     { id: 'empireHint', go: 'empire', when: s => !guideOn() && ST.Home && ST.Home.windowOpen(s.factions[0]) },
     { id: 'rivals', go: 'rivals', when: s => !guideOn() && s.factions[0].contacts.length > 0 },
     { id: 'chronicle', go: 'chronicle', when: s => !guideOn() && s.story && s.story.briefed != null },
+    { id: 'range', go: 'drive', when: s => !!s.tutorial.rangeHit },
     { id: 'pathDone', when: s => ST.Path && ST.Path.finished(s.factions[0]) },
   ];
 
@@ -74,6 +75,7 @@
     spaceport: () => { ST.UI.planetTab = 'build'; openHome(); return '[data-action=build][data-b=spaceport]'; },
     colony: () => { ST.UI.closeModal(); selectFleet('colony'); return '[data-action=colonize]'; },
     path: () => { mapView(); return '#path-box'; },
+    drive: () => { ST.UI.openResearch(); return '.rl-row:has([data-b=drive]), .tree'; },
     attention: () => { mapView(); return '#idle-hint .attn'; },
     goals: () => '#rank-box',
     comm: () => '#btn-messages',
@@ -139,6 +141,13 @@
     // An der nötigen Forschung vorbeigeforscht: Kade sagt es einmal je Ziel
     const lg = ST.Path && ST.Path.lagging(s, s.factions[0]);
     if (lg) { const id = 'lag_' + lg.b + lg.n; t.lagInfo = t.lagInfo || {}; t.lagInfo[id] = lg; add(id); }
+  }
+  // Erstes Ziel außer Reichweite: Kade erklärt einmal, wie man weiter kommt (auch wenn die Einführung schon beendet ist, solange Tipps an sind)
+  function rangeHit(s) {
+    const t = s.tutorial || (s.tutorial = { active: false, step: STEPS.length, seen: {}, q: [] });
+    if (t.rangeHit) return; t.rangeHit = s.turn;
+    if (t.active) return;
+    setTimeout(update, 1200);
   }
   function hintGo(id) { if (id.startsWith('lag_')) return 'lag'; if (id.startsWith('p_')) { const st = ST.Path.STEPS.find(x => 'p_' + x.id === id); return st && st.go; } const h = HINTS.find(x => x.id === id); return h && h.go; }
   function showHint(s) {
@@ -283,6 +292,6 @@
   // Nach dem Laden eines Spielstands: Kästen neu aufbauen
   function reset() { TU.el = null; if (TU.pathEl) TU.pathEl.remove(); TU.pathEl = null; }
 
-  Object.assign(TU, { STEPS, HINTS, start, stop, next, update, drawPortrait, go, reset, active: () => !!cur() });
+  Object.assign(TU, { STEPS, HINTS, rangeHit, start, stop, next, update, drawPortrait, go, reset, active: () => !!cur() });
   ST.Tutorial = TU;
 })();

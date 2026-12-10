@@ -689,7 +689,7 @@
           const r = G.setDestination(s, solo, sys.id);
           if (r.ok) { UI.toast(T('scoutSent', { name: sys.name || T('unexplored') }), 'good', 'sensors'); ST.Audio.sfx('select'); UI.refresh(); paintShipIcons($('#side')); return; }
         }
-        UI.toast(T('outOfRange', { r: ST.i18n.fmt(G.fleetRange(s, 0)) }), 'bad'); return;
+        UI.toast(T('outOfRange', { r: ST.i18n.fmt(G.fleetRange(s, 0)) }), 'bad'); if (ST.Tutorial.rangeHit) ST.Tutorial.rangeHit(s); return;
       }
       case 'send-all': {
         // Alle eigenen Flotten im System zusammenlegen und gemeinsam losschicken
@@ -1048,7 +1048,7 @@
     const n = pick ? Object.values(pick).reduce((a, b) => a + b, 0) : 0;
     if (pick && !n) { UI.toast(T('pickNoneToast'), 'bad'); ST.Audio.sfx('error'); return; }
     const r = G.setDestination(s, fl, hit.id);
-    if (!r.ok) { UI.toast(T('outOfRange', { r: ST.i18n.fmt(G.fleetRange(s, 0)) }), 'bad'); ST.Audio.sfx('error'); }
+    if (!r.ok) { UI.toast(T('outOfRange', { r: ST.i18n.fmt(G.fleetRange(s, 0)) }), 'bad'); if (ST.Tutorial.rangeHit) ST.Tutorial.rangeHit(s); ST.Audio.sfx('error'); }
     else {
       ST.Audio.sfx('select');
       UI.justSent = fl.id; setTimeout(() => { if (UI.justSent === fl.id) UI.justSent = null; }, 1200);

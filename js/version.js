@@ -1,3 +1,3 @@
 // Versionsnummer (beim Release aus VERSION geschrieben)
 window.ST = window.ST || {};
-ST.VERSION = '1.4.1';
+ST.VERSION = '1.5.0';
