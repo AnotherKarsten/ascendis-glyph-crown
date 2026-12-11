@@ -36,15 +36,80 @@
     const m = D.FACTIONS.find(x => x.name === f.name);
     return m ? m.species : 'vael';
   }
-  function toast(text, kind, icon) {
+  // Nach dem Rundenende sammelt UI.notes alle kurzen Meldungen für den Lagebericht; was ein Klick auslöst, erscheint sofort
+  // Kurzmeldungen stehen gestapelt links über dem Pfad-Kasten, alle gleich breit. Sie bleiben je nach Länge 7 bis 12 Sekunden,
+  // unter der Maus halten sie an. Was verschwunden ist, steht im Verlauf hinter der Glocke.
+  const TOAST_MAX = 4, LOG_MAX = 40;
+  UI.toastLog = []; UI.toastUnread = 0;
+  function logToast(text, kind, icon, unread) {
+    if (text === T('setDestHint')) return;
+    const turn = UI.state ? UI.state.turn : 0;
+    if (UI.toastLog.some(x => x.text === text && x.turn === turn)) return;
+    UI.toastLog.unshift({ text, kind: kind || '', icon, turn: UI.state ? UI.state.turn : 0 });
+    UI.toastLog.length = Math.min(UI.toastLog.length, LOG_MAX);
+    if (unread) UI.toastUnread++;
+    paintBell();
+  }
+  function paintBell() {
+    const b = $('#toast-bell'); if (!b) return;
+    b.hidden = !UI.toastLog.length;
+    b.querySelector('b').textContent = UI.toastUnread > 9 ? '9+' : UI.toastUnread || '';
+    b.classList.toggle('unread', UI.toastUnread > 0);
+    if (!$('#toast-hist').hidden) renderToastHist();
+  }
+  function renderToastHist() {
+    const h = $('#toast-hist');
+    h.innerHTML = `<div class="th-head">${I('bell')}<b>${T('toastHist')}</b><button class="t-x" data-action="toast-hist" ${tip(T('close'))}>${I('close')}</button></div>
+      <ul>${UI.toastLog.map(n => `<li class="th-row ${n.kind}"><span class="t-ico">${I(n.icon || 'event')}</span><span class="t-txt">${esc(n.text)}</span><small>${T('turn')} ${n.turn}</small></li>`).join('')}</ul>`;
+  }
+  function toggleToastHist(force) {
+    const h = $('#toast-hist'); if (!h) return;
+    const show = force != null ? force : h.hidden;
+    h.hidden = !show;
+    if (show) { UI.toastUnread = 0; renderToastHist(); paintBell(); placeDock(); }
+  }
+  // Der Stapel weicht nach oben aus, wenn Pfad-Kasten oder Einführung unten links stehen
+  function placeDock() {
+    const d = $('#toast-dock'); if (!d) return;
+    let bottom = 16;
+    for (const sel of ['#path-box', '#tutorial']) {
+      const e = $(sel); if (!e || !e.offsetParent) continue;
+      const r = e.getBoundingClientRect(); if (!r.height || r.left > 200) continue;
+      bottom = Math.max(bottom, window.innerHeight - r.top + 10);
+    }
+    d.style.bottom = Math.round(bottom) + 'px';
+  }
+  // Erfolge öffnen ihr Fenster nur noch auf Wunsch: Knopf in der Kurzmeldung bzw. im Lagezentrum
+  UI.replay = new Map(); let replayN = 0;
+  function replayAct(fn, icon) { const id = ++replayN; UI.replay.set(id, fn); if (UI.replay.size > 60) UI.replay.delete(UI.replay.keys().next().value); return { action: 'replay', id, icon: icon || 'next' }; }
+  function dismissToast(el) {
+    if (!el || el.dataset.gone) return;
+    el.dataset.gone = 1; clearTimeout(el._t); el.classList.add('out');
+    setTimeout(() => el.remove(), 450);
+  }
+  function toast(text, kind, icon, act) {
+    if (UI.notes && !UI.acting) { if (!UI.notes.some(n => n.text === text)) { UI.notes.push({ text, kind: kind || '', icon, act }); logToast(text, kind, icon, false); } return; }
+    const box = $('#toasts'); if (!box) return;
+    if ([...box.children].some(x => !x.dataset.gone && x.dataset.text === text)) return;
+    logToast(text, kind, icon, true);
     const el = document.createElement('div');
     el.className = 'toast ' + (kind || '');
-    el.innerHTML = (icon ? I(icon) : '') + `<span>${esc(text)}</span>`;
+    el.dataset.text = text;
+    const ab = act ? `<button class="t-act" data-action="${act.action}" data-id="${act.id}" ${tip(T('trShow'))}>${I(act.icon || 'next')}</button>` : '<span></span>';
+    el.innerHTML = `<span class="t-ico">${I(icon || 'event')}</span><span class="t-txt">${esc(text)}</span>${ab}<button class="t-x" data-action="toast-close" ${tip(T('close'))}>${I('close')}</button><i class="t-bar"></i>`;
     // Der Hinweis „Ziel wählen“ verschwindet, sobald der Befehl angenommen oder abgebrochen ist
     if (text === T('setDestHint')) el.dataset.hint = 'dest';
-    $('#toasts').appendChild(el);
-    setTimeout(() => el.classList.add('out'), 3200);
-    setTimeout(() => el.remove(), 3800);
+    const ms = Math.min(12000, 6500 + text.length * 50);
+    el.style.setProperty('--dur', ms + 'ms');
+    let left = ms, t0 = 0;
+    const run = () => { if (el.dataset.gone) return; t0 = Date.now(); el._t = setTimeout(() => dismissToast(el), left); el.classList.remove('paused'); };
+    el.addEventListener('mouseenter', () => { clearTimeout(el._t); left = Math.max(800, left - (Date.now() - t0)); el.classList.add('paused'); });
+    el.addEventListener('mouseleave', run);
+    box.appendChild(el);
+    run();
+    const live = [...box.children].filter(x => !x.dataset.gone);
+    while (live.length > TOAST_MAX) dismissToast(live.shift());
+    placeDock();
   }
   function bar(frac, cls) { return `<span class="bar ${cls || ''}"><i style="width:${Math.max(0, Math.min(100, frac * 100))}%"></i></span>`; }
   const rewardHtml = r => Object.entries(r).map(([k, v]) => `<span class="res ${k === 'credits' ? 'cr' : k === 'research' ? 'resr' : k}">${I(k === 'credits' ? 'credits' : k)}+${v}</span>`).join('');
@@ -66,7 +131,7 @@
       <div class="stat" ${tip(T('tipOre', { n: fmt(t.ore, 1) }) + '<br>' + T('tipStoreAll'))}>${I('ore', 'ore')}<b>${fmt(f.ore)}</b><small class="pos">+${fmt(t.ore, 1)}</small></div>
       <div class="stat" ${tip(T('tipCrystal', { n: fmt(t.crystal, 1) }) + '<br>' + T('tipStoreAll'))}>${I('crystal', 'crystal')}<b>${fmt(f.crystal)}</b><small class="pos">+${fmt(t.crystal, 1)}</small></div>
       <div class="stat" ${tip(T('tipPop', { n: fmt(t.pop, 1), p: t.planets }))}>${I('pop', 'popc')}<b>${fmt(t.pop, 1)}</b><small>${T('mio')}</small></div>
-      <div class="stat research-stat" data-action="open-research" ${tip(T('tipResearch', { n: fmt(t.research, 1), t: turnsRes }))}>
+      <div class="stat research-stat" data-action="open-research" ${tip(T('tipResearch', { n: fmt(t.research, 1), t: turnsRes }) + (t.labCost ? '<br>' + T('tipLabFocusCost', { n: fmt(t.labCost, 1) }) : ''))}>
         ${I(r.current || 'research', 'resc')}<span class="rs-name">${r.current ? T('t_' + r.current) + ' ' + (G.lvl(f, r.current) + 1) : T('maxLevel')}</span>
         ${bar(cost ? r.progress / cost : 1)}</div>${labStat(f)}`;
     $('#rank-box').innerHTML = `${I('rank', 'rankc')}<div class="rk"><b>${T('rank_' + rk.rank)}</b>${bar(rk.frac, 'gold')}</div>`;
@@ -341,7 +406,7 @@
       <h3>${I('fleet')} ${T('fleetsHere')} <span class="count">${fleets.length}</span></h3>
       <ul class="list">${fleets.map(fl => fleetRow(s, fl)).join('') || `<li class="empty">${T('none')}</li>`}</ul>
       ${moving.length ? `<div class="sent-note">${I('check')}<span>${moving.length === 1 ? T('sentFleetsOne', { name: esc(s.systems[moving[0].dest].name) }) : T('sentFleets', { n: moving.length })}</span></div>` : ''}
-      ${idle.length ? `<div class="actions"><button class="btn small primary" data-action="send-all" data-sys="${sys.id}" ${tip(T('tipSendAll'))}>${I('send')} ${idle.length > 1 ? T('sendAllFleets', { n: idle.length }) : moving.length ? T('sendRestFleet') : T('sendFleet')}</button>${idle.length > 1 ? `<button class="btn small" data-action="merge" data-sys="${sys.id}" ${tip(T('tipMerge'))}>${I('merge')} ${T('merge')}</button>` : ''}</div>` : ''}
+      ${idle.length ? `<div class="actions"><button class="btn small primary" data-action="send-all" data-sys="${sys.id}" ${tip(T('tipSendAll'))}>${I('send')} ${idle.length > 1 ? T('sendAllFleets', { n: idle.length }) : moving.length ? T('sendRestFleet') : T('sendFleet')}</button>${idle.length > 1 ? `<button class="btn small" data-action="merge" data-sys="${sys.id}" ${tip(mergeTip(s, sys.id))}>${I('merge')} ${T('merge')}</button>` : ''}</div>` : ''}
     </div>`;
   }
 
@@ -502,7 +567,7 @@
   }
   // ---------- Chronik der Ithraner ----------
   const SY = () => ST.Story;
-  const whoName = (s, fid) => (fid === 0 ? T('chrWe') : s.factions[0].contacts.includes(fid) ? esc(s.factions[fid].name) : T('chrUnknown'));
+  const whoName = (s, fid) => (fid === 0 ? esc(s.factions[0].name) : s.factions[0].contacts.includes(fid) ? esc(s.factions[fid].name) : T('chrUnknown'));
   const storyScene = (scene, extra) => `<canvas class="scene fit ev-scene" width="680" height="240" data-scene="ev:${scene}" data-color="${UI.state.factions[0].color}" ${extra || ''}></canvas>`;
   function sealCount(s) { const all = s.planets.filter(p => p.ruin); return [all.filter(p => p.ruin.stage >= 3 && !p.ruin.sealed).length, all.length]; }
   function chapterWhere(s, c) { return c.planetId != null ? esc(s.planets[c.planetId].name) : c.sysId != null ? esc(s.systems[c.sysId].name) : ''; }
@@ -1245,6 +1310,13 @@
         <div class="sub">${T('planetType_' + pl.type)} · ${T('discSize', { n: pl.size })} · ${T('pop')} max. ${fmt(G.maxPop(s, pl), 1)} ${T('mio')}</div>
         <div class="d-resrow">${res('food', T('food'), pt.food)}${res('ore', T('ore'), pt.ore * rich)}${res('crystal', T('crystal'), pt.crystal * rich)}<span class="d-status">${status}</span></div></div></div>`;
   }
+  // Lohnt die Entdeckung ein eigenes Fenster? Ja, wenn dort Spuren der Ithraner oder eine Ruine liegen
+  function discoverySpecial(s, sysId) {
+    const sys = s.systems[sysId];
+    if (ST.Story && (ST.Story.siteAt(s, sysId) || ST.Story.missionAt(s, sysId))) return true;
+    const echo = ST.Ithran && ST.Ithran.echoAt(s, sysId); if (echo && echo.by === 0 && echo.turn === s.turn) return true;
+    return G.visiblePlanets(s, 0, sys).some(p => p.ruin && p.ruin.stage < 3);
+  }
   function showDiscovery(sysId, arrivals) {
     const s = UI.state, sys = s.systems[sysId], f = s.factions[0];
     const pls = G.visiblePlanets(s, 0, sys);
@@ -1311,6 +1383,7 @@
     treaty: { icon: 'diplomacy', sound: 'milestone', tone: 'm-treaty' },
     terraform: { icon: 'planets', sound: 'colony', tone: 'm-terra' },
     launch: { icon: 'shipyard', sound: 'launch', tone: 'm-launch' },
+    promo: { icon: 'rank', sound: 'milestone', tone: 'm-launch' },
     yardup: { icon: 'shipyard', sound: 'milestone', tone: 'm-launch' },
     tierup: { icon: 'planets', sound: 'milestone', tone: 'm-launch' },
     focusup: { icon: 'goal', sound: 'milestone', tone: 'm-launch' },
@@ -1398,6 +1471,16 @@
         break;
       }
       case 'damaged':
+        if (m.raid) {
+          // Piratenüberfall verloren: Plünderung und Schäden in einer Meldung
+          const r = m.raid, pop = r.n + (m.lost || 0);
+          badge = T('mRaidBadge'); kicker = T('mRaidKicker'); title = T('mRaidTitle', { planet: pname });
+          lead = T('mRaidLead', { planet: pname });
+          body = `<div class="col-stats">${stat('pop', T('mRaidPop'), `<span class="neg">−${fmt(pop, 1)} ${T('mio')}</span>`)}${stat('credits', T('mRaidCr'), `<span class="neg">−${fmt(r.c || 0)}</span>`)}${stat('morale', T('mRaidMor'), `<span class="neg">−${fmt(r.mor || 0)}</span>`)}${stat('defense', T('b_battery'), G.ebl(pl, 'battery') || '–')}</div>
+            ${damageBox(s, pl, m.dmg)}<div class="why-box warn">${I('shield')}<div><b>${T('mRaidNextTitle')}</b><p>${T('mRaidNext')}</p></div></div>`;
+          go = `<button class="btn primary" data-action="colony-go" data-id="${pl.id}">${I('planets')} ${T('mViewPlanet')}</button>`;
+          break;
+        }
         badge = T('mDmgBadge'); kicker = T('mDmgKicker'); title = T('mDmgHeadline', { planet: pname });
         lead = T('mDmgLead', { planet: pname, name }) + (m.lost > 0 ? ' ' + T('mDmgPop', { n: fmt(m.lost, 1) }) : '');
         body = damageBox(s, pl, m.dmg) || `<p class="sub">${T('mDmgAllFixed')}</p>`;
@@ -1462,6 +1545,22 @@
         go = `<button class="btn primary" data-action="empire-tab" data-tab="focus">${I('goal')} ${T('mFocusGo')}</button>`;
         break;
       }
+      case 'promo': {
+        // Beförderung: Flotte in Formation, der neue Stern fliegt ein; darunter Bonus, nächster Stern und wie der Rang erhalten bleibt
+        const fls = m.fleets.map(x => Object.assign({ fl: s.fleets.find(f => f.id === x.id) }, x)).filter(x => x.fl), top = fls[0];
+        if (!top) return Promise.resolve();
+        const fl = top.fl, n = G.fleetStars(fl), next = G.nextStarXp(fl);
+        const cls = D.SHIP_ORDER.filter(c => fl.ships[c] && !D.SHIPS[c].civil).sort((a, b) => (D.SHIPS[b].size || 0) - (D.SHIPS[a].size || 0));
+        m.hero = cls[0] || mainClass(fl); m.extra = cls.slice(1).concat(fl.ships[m.hero] > 1 ? [m.hero] : []).slice(0, 4); m.sceneKind = String(n);
+        badge = T('mPromoBadge'); kicker = fls.length > 1 ? T('mPromoKickerMany', { n: fls.length }) : T('mPromoKicker');
+        title = T('mPromoTitle', { name: esc(fl.name), n });
+        lead = T('mPromoLead', { rank: T('vet_' + n), hit: 3 * n, dmg: 5 * n });
+        body = `<div class="col-stats">${stat('rank', T('mPromoRank'), `${starsHtml(n)} ${T('vet_' + n)}`)}${stat('weapons', T('mPromoHit'), `<span class="pos">+${3 * n} %</span>`)}${stat('sword', T('mPromoDmg'), `<span class="pos">+${5 * n} %</span>`)}${stat('next', T('mPromoNext'), next ? `${fmt(fl.xp || 0, 1)} / ${next}` : T('mPromoMax'))}</div>`;
+        if (fls.length > 1) body += `<div class="launch-list">${fls.map(x => `<span class="launch-chip">${starsHtml(G.fleetStars(x.fl))} ${esc(x.fl.name)}</span>`).join('')}</div>`;
+        body += `<div class="why-box">${I('merge')}<div><b>${T('mPromoKeepTitle')}</b><p>${T('mPromoKeep')}</p></div></div>`;
+        go = `<button class="btn primary" data-action="launch-fleet" data-id="${fl.id}">${I('fleet')} ${T('mLaunchGo')}</button>`;
+        break;
+      }
       case 'launch': {
         // Größtes Schiff ist der Star der Szene, die übrigen fliegen Begleitschutz
         const cls = Object.keys(m.ships).sort((a, b) => (D.SHIPS[b].size || 0) - (D.SHIPS[a].size || 0) || D.SHIPS[b].ind - D.SHIPS[a].ind);
@@ -1487,6 +1586,89 @@
         <div class="arr-foot"><span></span><span>${go ? `<button class="btn" data-action="close-modal">${T('arrOk')}</button> ${go}` : `<button class="btn primary" data-action="close-modal">${T('arrOk')}</button>`}</span></div></div>`, 'event moment ' + def.tone);
       UI.modalCleanup = res;
       ST.Audio.jingle(def.sound, true) || ST.Audio.sfx(m.kind === 'war' || m.kind === 'lost' ? 'alarm' : 'fanfare');
+    });
+  }
+
+  // Erste Beförderung: Admiralin Kade gratuliert per Videobotschaft und erklärt, wie Erfahrung wächst und verloren geht
+  function showPromoIntro(fid) {
+    const s = UI.state, f = s.factions[0], fl = s.fleets.find(x => x.id === fid); if (!fl) return Promise.resolve();
+    const kade = sz => `<canvas class="face advisor" width="${sz}" height="${Math.round(sz * 1.15)}" data-species="human" data-color="${f.color}" data-advisor="1" data-bare="1" data-talk="1"></canvas>`;
+    const cls = D.SHIP_ORDER.filter(c => fl.ships[c] && !D.SHIPS[c].civil).sort((a, b) => (D.SHIPS[b].size || 0) - (D.SHIPS[a].size || 0));
+    const row = k => `<div class="col-stat"><span class="sub">${starsHtml(k)} ${T('vet_' + k)}</span><b class="pos">+${3 * k} % · +${5 * k} %</b></div>`;
+    const steps = [
+      vframe({ bg: 'ev:promo', kind: String(Math.max(1, G.fleetStars(fl))), attrs: `data-cls="${cls[0] || mainClass(fl)}" data-extra="${cls.slice(1, 4).join(',')}"`, pip: kade(84), tag: `${I('rank')} ${T('kdPromoTag')}`, sub: T('kdPromo1', { name: fl.name }), big: true }),
+      vframe({ bg: 'ev:vmbg', kind: 'bridge', person: kade(170), tag: `${I('rank')} ${T('advisorName')}`, sub: T('kdPromo2'), big: true })
+        + `<div class="vm-reply-head">${I('rank')} ${T('kdPromoStars')}</div><div class="col-stats">${row(1)}${row(2)}${row(3)}</div>`,
+    ];
+    return vmCall({ cls: 'no-chr', top: T('kdPromoTag'), who: T('advisorName'), role: T('kdRole'), steps, btns: [`${I('next')} ${T('continue')}`, `${I('check')} ${T('arrOk')}`], connect: true });
+  }
+  // ---------- Lagebericht am Rundenende ----------
+  // Verluste und Schäden zuerst (rot, mit Knöpfen), dann Erfolge, unten die Routine eingeklappt. Wenig los: kurze Meldungen wie bisher.
+  const TR_LOSS = new Set(['msgPlanetLost', 'msgRaidLost', 'msgBombarded', 'msgDamaged', 'msgDamagedPop', 'msgPlanetDefected', 'msgInvadeRepelled', 'msgInvadeFail', 'msgPlagued', 'msgBankrupt', 'msgUnrest']);
+  // Was ins Lagezentrum gehört: Verluste, die noch kein eigenes Szenenfenster hatten, dazu die gesammelten Kurzmeldungen
+  function reportPlan(s, notes, msgs) {
+    const loss = [], seen = new Set();
+    const order = [...TR_LOSS], lmsgs = msgs.filter(m => TR_LOSS.has(m.key)).sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
+    for (const m of lmsgs) {
+      const pl = m.planetId != null ? s.planets[m.planetId] : null, k = m.key + ':' + m.planetId;
+      if (seen.has(k)) continue; seen.add(k);
+      // Schon als eigenes Fenster gezeigt (dort auch repariert): nicht noch einmal melden
+      if (pl && UI.momentShown && UI.momentShown.has(pl.id)) continue;
+      // Schon repariert (zum Beispiel direkt im Kampfbericht): nichts mehr zu tun
+      if (pl && pl.owner === 0 && m.key === 'msgDamaged' && !G.damaged(pl).length) continue;
+      let act = null;
+      if (pl && pl.owner === 0) {
+        const dmg = G.damaged(pl);
+        act = dmg.length && /Damaged|Bombarded|Repelled/.test(m.key) && !seen.has('rep' + pl.id) ? (seen.add('rep' + pl.id), { repair: pl }) : { action: 'colony-go', id: pl.id };
+      }
+      loss.push({ text: messageText(s, m), kind: 'bad', icon: MSG_ICON[m.key] || 'event', act, key: m.key, planetId: m.planetId });
+    }
+    const all = loss.concat(notes.filter(n => n.kind === 'bad')), good = notes.filter(n => n.kind === 'gold'), rout = notes.filter(n => n.kind !== 'gold' && n.kind !== 'bad');
+    // Ohne Verluste und mit höchstens drei Meldungen genügen Kurzmeldungen links (mit Knopf, falls es etwas zu zeigen gibt)
+    return { loss, all, good, rout, show: !(!all.length && good.length + rout.length <= 3) };
+  }
+  function turnReport(s, notes, msgs) {
+    const { loss, all, good, rout, show } = reportPlan(s, notes, msgs);
+    const lmsgs = loss;
+    if (!show) { const acting = UI.acting; UI.acting = true; for (const n of good.concat(rout)) toast(n.text, n.kind, n.icon, n.act); UI.acting = acting; return Promise.resolve(); }
+    const btn = a => !a ? '' : a.repair ? (() => { const c = G.repairCost(s, a.repair), ok = s.factions[0].credits >= c; return `<button class="btn small" data-action="repair" data-id="${a.repair.id}" ${ok ? '' : 'disabled'} ${tip(T('repairTip', { c: fmt(c) }) + (ok ? '' : '<br>' + T('tooExpensive')))}>${I('repair')} ${fmt(c)}</button>`; })()
+      : `<button class="btn small" data-action="${a.action}" data-id="${a.id}">${I(a.icon || 'next')} ${T('trShow')}</button>`;
+    const row = n => `<li class="tr-row ${n.kind}"><span class="tr-ico">${I(n.icon || 'event')}</span><span class="grow">${esc(n.text)}</span><span class="tr-act">${btn(n.act)}</span></li>`;
+    // Wer berichtet: Militärisches meldet Admiralin Kade, alles andere Mira Solen vom Rat
+    const FLT = new Set(['fleet', 'weapons', 'repair', 'shield', 'sword', 'troops', 'shipyard', 'sensors', 'star', 'probe']);
+    const RAT_LOSS = new Set(['msgBankrupt', 'msgUnrest', 'msgPlagued']);
+    const rank = n => n.kind === 'bad' ? 0 : n.kind === 'gold' ? 1 : 2;
+    const fl = [], rt = [];
+    for (const n of loss) (RAT_LOSS.has(n.key) ? rt : fl).push(n);
+    for (const n of notes) (FLT.has(n.icon) ? fl : rt).push(n);
+    fl.sort((a, b) => rank(a) - rank(b)); rt.sort((a, b) => rank(a) - rank(b));
+    // Was die beiden sagen, richtet sich nach dem Wichtigsten in ihrer Spalte
+    const k0 = lmsgs[0], kpl = k0 && k0.planetId != null ? esc(s.planets[k0.planetId].name) : '';
+    const has = key => lmsgs.some(m => m.key === key) || msgs.some(m => m.key === key);
+    const kSay = has('msgRaidLost') ? T('vbK_raid', { planet: esc(s.planets[msgs.find(m => m.key === 'msgRaidLost').planetId].name) })
+      : has('msgPlanetLost') ? T('vbK_lost', { planet: kpl }) : has('msgBombarded') ? T('vbK_bomb', { planet: kpl })
+      : has('msgInvadeRepelled') ? T('vbK_repelled', { planet: kpl }) : fl.some(n => n.kind === 'bad') ? T('vbK_damage', { planet: kpl })
+      : fl.some(n => n.icon === 'shipyard') ? T('vbK_ships') : fl.some(n => n.icon === 'fleet') ? T('vbK_arrive') : fl.some(n => n.icon === 'sensors') ? T('vbK_map')
+      : T(Math.random() < 0.5 ? 'vbK_quiet' : 'vbK_quiet2');
+    const upl = m => m && m.planetId != null ? esc(s.planets[m.planetId].name) : '';
+    const mSay = has('msgBankrupt') ? T('vbM_bankrupt') : has('msgUnrest') ? T('vbM_unrest', { planet: upl(msgs.find(m => m.key === 'msgUnrest')) })
+      : has('msgPlagued') ? T('vbM_plague', { planet: upl(msgs.find(m => m.key === 'msgPlagued')) })
+      : rt.some(n => n.icon === 'research' || n.icon === 'flask') ? T('vbM_research') : rt.some(n => n.icon === 'goal') ? T('vbM_task')
+      : rt.length ? T('vbM_build') : T(Math.random() < 0.5 ? 'vbM_quiet' : 'vbM_quiet2');
+    const me = s.factions[0];
+    const kade = `<canvas class="face advisor" width="150" height="172" data-species="human" data-color="${me.color}" data-advisor="1" data-bare="1" data-talk="1"></canvas>`;
+    const mira = `<canvas class="face fig" width="150" height="172" data-species="human" data-seed="4" data-color="#6fa8dc" data-bare="1" data-talk="1"></canvas>`;
+    const col = (who, list, alert) => `<div class="vb-col ${alert ? 'alert' : ''}">${who}<ul class="tr-list">${list.length ? list.map(row).join('') : `<li class="tr-row none"><span class="tr-ico">${I('check')}</span><span class="grow sub">${T('vbNone')}</span><span></span></li>`}</ul></div>`;
+    const clock = `${String(8 + (s.turn % 12)).padStart(2, '0')}:${String((s.turn * 17) % 60).padStart(2, '0')}`;
+    return seqPromise(res => {
+      openModal(`<div class="vb-head"><div class="vb-ttl">${I('goal')}<b>${T('vbTitle')}</b><span class="sub">${T('vbSub', { n: s.turn })}</span></div><span class="vb-meta"><i class="vb-dot"></i>${T('vbLine')} · ${clock}</span><button class="icon-btn" data-action="close-modal">✕</button></div>
+        <div class="vb-grid">${col(vframe({ bg: 'ev:vmbg', kind: 'council', person: mira, tag: `${I('goal')} ${T('vbRat')}`, sub: mSay }), rt, rt.some(n => n.kind === 'bad'))}
+          ${col(vframe({ bg: 'ev:vmbg', kind: 'bridge', person: kade, tag: `${I('rank')} ${T('vbFlt')}`, sub: kSay }), fl, fl.some(n => n.kind === 'bad'))}</div>
+        <div class="arr-foot"><button class="btn" data-action="tr-log">${I('mail')} ${T('trLog')}</button><button class="btn primary" data-action="close-modal">${T('trOk')}</button></div>`, 'vb-modal');
+      UI.modalCleanup = res;
+      // Untertitel abtippen wie bei einer Videobotschaft
+      $('#modal-root').querySelectorAll('.vm-text').forEach(p => { const full = p.dataset.type; let i = 0; p.textContent = ''; const t = setInterval(() => { if (!p.isConnected || i >= full.length) { clearInterval(t); if (p.isConnected) p.textContent = full; return; } p.textContent = full.slice(0, i += 3); }, 20); });
+      ST.Audio.sfx(all.length ? 'incoming' : 'select');
     });
   }
 
@@ -1945,19 +2127,33 @@
           ${splitOpen ? `<button class="btn" data-action="split" data-id="${fl.id}" ${L.n && L.rest ? '' : 'disabled'} ${tip(T('tipSplitSel'))}>${I('split')} ${T('splitOff')}</button><button class="btn" data-action="split-cancel" ${tip(T('tipSplitCancel'))}>${I('close')} ${T('cancel')}</button>` : ''}
         </div></div>` : ''}
       <div class="section">${I('fleet')}<h3>${T('ships')}</h3>${splitOpen ? `<span class="split-quick"><button class="btn small" data-action="split-fill" data-v="all">${T('selectAll')}</button><button class="btn small" data-action="split-fill" data-v="none">${T('selectNone')}</button></span>` : ''}</div><ul class="list fleet-ships">${rows}</ul>
-      ${others.length ? `<div class="merge-box">${I('fleet')}<span class="grow">${others.length === 1 ? T('othersHereOne') : T('othersHere', { n: others.length })}</span><button class="btn small" data-action="merge" data-sys="${fl.systemId}" ${tip(T('tipMerge'))}>${I('merge')} ${T('merge')}</button></div>` : ''}
+      ${others.length ? `<div class="merge-box">${I('fleet')}<span class="grow">${others.length === 1 ? T('othersHereOne') : T('othersHere', { n: others.length })}</span><button class="btn small" data-action="merge" data-sys="${fl.systemId}" ${tip(mergeTip(s, fl.systemId))}>${I('merge')} ${T('merge')}</button></div>` : ''}
       ${own ? `${fl.systemId != null ? planetActionsForFleet(s, fl) : ''}
       <div class="section">${I('weapons')}<h3>${T('stanceTitle')}</h3></div>
       <div class="stance-box"><div class="seg">${['attack', 'outpost', 'evade'].map(st => `<button class="seg-btn ${(fl.stance || 'attack') === st ? 'on' : ''}" data-action="stance-set" data-id="${fl.id}" data-v="${st}" ${tip(T('stanceExpl_' + st))}>${I(STANCE_ICON[st])} ${T('stance2_' + st)}</button>`).join('')}</div>
         <p class="sub">${T('stanceExpl_' + (fl.stance || 'attack'))}</p></div>` : ''}
     </div>`;
   }
+  // Hinweis zum Zusammenlegen: Vorschau der Erfahrung danach
+  function mergeTip(s, sysId) {
+    const list = s.fleets.filter(f => f.owner === 0 && f.systemId === sysId && f.dest == null);
+    let t = T('tipMerge');
+    if (list.length < 2 || !list.some(f => f.xp)) return t;
+    let xs = 0, n = 0;
+    for (const f of list) { const k = G.fleetShipCount(f); xs += (f.xp || 0) * k; n += k; }
+    const xp = xs / Math.max(1, n), st = G.fleetStars({ xp });
+    t += ' ' + T('mergeXp', { stars: '★'.repeat(st) + '☆'.repeat(3 - st), rank: T('vet_' + st), xp: fmt(xp, 1) });
+    const loser = list.find(f => G.fleetStars(f) > st);
+    if (loser) t += ' ' + T('mergeXpLoss', { name: loser.name });
+    return t;
+  }
   const STANCE_ICON = { attack: 'planets', outpost: 'sensors', evade: 'shield' };
   // Erfahrungssterne als Text (★★☆)
-  function starsHtml(n) { return `<em class="vet-stars" ${tip(T('vet_' + n))}>${[0, 1, 2].map(i => `<i class="${i < n ? 'on' : ''}">★</i>`).join('')}</em>`; }
+  function vetBonusText(n) { return n ? T('vetBonus', { rank: T('vet_' + n), hit: 3 * n, dmg: 5 * n }) : T('vetNone'); }
+  function starsHtml(n) { return `<em class="vet-stars" ${tip(vetBonusText(n))}>${[0, 1, 2].map(i => `<i class="${i < n ? 'on' : ''}">★</i>`).join('')}</em>`; }
   function vetRow(fl) {
     const n = G.fleetStars(fl), next = G.nextStarXp(fl);
-    return `<div class="kv-wide" ${tip(T('tipVet'))}><span>${I('rank')}${T('vetTitle')}</span><b>${starsHtml(n)} ${T('vet_' + n)}${next ? ` <small class="sub">${fmt(fl.xp || 0, 1)}/${next}</small>` : ''}</b></div>`;
+    return `<div class="kv-wide" ${tip(vetBonusText(n) + '. ' + T('tipVet'))}><span>${I('rank')}${T('vetTitle')}</span><b>${starsHtml(n)} ${T('vet_' + n)}${next ? ` <small class="sub">${fmt(fl.xp || 0, 1)}/${next}</small>` : ''}</b></div>`;
   }
   function wearRow(s, fl) {
     const w = G.fleetWear(fl), m = G.maintenanceAt(s, fl), risk = G.failRisk(w);
@@ -2106,15 +2302,21 @@
       : `<span class="pat-tag taken" style="--fc:${s.factions[holder].color}" ${tip(T('patentTakenTip', { name: esc(f.contacts.includes(holder) ? s.factions[holder].name : T('chrUnknown')) }))}>${I('patent')}</span>`;
     return `<span class="race">${dots}${pat}</span>`;
   }
+  // Preis des Schwerpunkts in Forschungspunkten je Runde (für Tipps und Meldungen)
+  function focusCostArgs() {
+    const s = UI.state, t = s ? G.factionTotals(s, 0) : { researchGross: 0 };
+    return { pct: Math.round(G.LAB_FOCUS_COST * 100), n: fmt((t.researchGross || 0) * G.LAB_FOCUS_COST, 1) };
+  }
+  UI.focusCostArgs = focusCostArgs;
   // Stern: Schwerpunkt der Forscher (vorgemerkt, falls die Stufen noch fehlen)
   function focusBtn(inf) {
-    if (inf.state === 'locked') return `<button class="pre-mark ${inf.focus ? 'on' : ''}" data-action="inv-focus" data-key="${inf.key}" ${tip(inf.focus ? T('invFocusOff') : T('invFocusPre'))}>${I('focus')}<span>${T(inf.focus ? 'preMarked' : 'preMark')}</span></button>`;
-    return `<button class="inv-star ${inf.focus ? 'on' : ''}" data-action="inv-focus" data-key="${inf.key}" ${tip(inf.focus ? T('invFocusOff') : inf.state === 'lab' ? T('invFocusTip') : T('invFocusPre'))}>${I('focus')}</button>`;
+    if (inf.state === 'locked') return `<button class="pre-mark ${inf.focus ? 'on' : ''}" data-action="inv-focus" data-key="${inf.key}" ${tip(inf.focus ? T('invFocusOff', focusCostArgs()) : T('invFocusPre', focusCostArgs()))}>${I('focus')}<span>${T(inf.focus ? 'preMarked' : 'preMark')}</span></button>`;
+    return `<button class="inv-star ${inf.focus ? 'on' : ''}" data-action="inv-focus" data-key="${inf.key}" ${tip(inf.focus ? T('invFocusOff', focusCostArgs()) : T('invFocusTip', focusCostArgs()))}>${I('focus')}</button>`;
   }
   // Vormerken direkt in Bau- und Schiffslisten: gesperrt, weil Forschung fehlt -> Stern-Knopf daneben
   function preMarkBtn(f, kind, id) {
     const key = G.invKey(kind, id), on = f.invFocus === key;
-    return `<button class="pre-mark ${on ? 'on' : ''}" data-action="inv-focus" data-key="${key}" ${tip(on ? T('invFocusOff') : T('invFocusPre'))}>${I('focus')}<span>${T(on ? 'preMarked' : 'preMark')}</span></button>`;
+    return `<button class="pre-mark ${on ? 'on' : ''}" data-action="inv-focus" data-key="${key}" ${tip(on ? T('invFocusOff', focusCostArgs()) : T('invFocusPre', focusCostArgs()))}>${I('focus')}<span>${T(on ? 'preMarked' : 'preMark')}</span></button>`;
   }
   const preMarkable = (f, kind, id, def) => def && def.req && !G.reqMet(f, def.req) && !G.invented(f, kind, id);
   const lockWithMark = (f, kind, id, def, lockHtml) => preMarkable(f, kind, id, def) ? `<span class="lock-mark">${lockHtml}${preMarkBtn(f, kind, id)}</span>` : lockHtml;
@@ -2143,7 +2345,7 @@
     const body = lab.length || pre || waitL.length ? lab.map(row).join('') + (pre ? row(pre) : '') + waitL.map(row).join('') : `<div class="sub lab-empty">${T('labEmpty')}</div>`;
     const slotTip = T('labSlotsTip', { base: parts.base, labs: parts.labs, lv: parts.labLv, per: G.LAB_PER_SLOT, rank: parts.rank, rk: G.RANK_SLOT, bonus: parts.bonus }) + `<br><span class="sub">${T('lsClick')}</span>`;
     const pips = Array.from({ length: slots }, (_, i) => `<i class="${i < lab.length ? 'on' : ''}"></i>`).join('');
-    return `<div class="lab-panel ${compact ? 'compact' : ''}"><div class="lab-head">${I('flask')}<b>${T('labTitle')}</b><button class="lab-slots ${UI.labSlotInfo ? 'on' : ''}" data-action="lab-slots-info" ${tip(slotTip)}>${pips}<small>${T('labSlotsN', { n: lab.length, m: slots })}</small>${I('help')}</button>${waitL.length ? `<span class="count wait" ${tip(T('labWaitingTip'))}>${T('labWaitingN', { n: waitL.length })}</span>` : ''}<span class="sub grow">${T('labHint')}</span>${(() => { const n = G.patentKeys(s, 0).length, m = G.patentMedal(n); return `<button class="lab-pats t${m}" data-action="empire-tab" data-tab="patents" ${tip(T('pmLabTip', { n }) + (m ? ' · ' + T('pm_' + m) : ''))}>${I('patent')}<b>${n}</b></button>`; })()}</div>${UI.labSlotInfo ? labSlotInfo(s, f, parts, slots) : ''}<div class="lab-rows">${body}</div></div>`;
+    return `<div class="lab-panel ${compact ? 'compact' : ''}"><div class="lab-head">${I('flask')}<b>${T('labTitle')}</b><button class="lab-slots ${UI.labSlotInfo ? 'on' : ''}" data-action="lab-slots-info" ${tip(slotTip)}>${pips}<small>${T('labSlotsN', { n: lab.length, m: slots })}</small>${I('help')}</button>${waitL.length ? `<span class="count wait" ${tip(T('labWaitingTip'))}>${T('labWaitingN', { n: waitL.length })}</span>` : ''}<span class="sub grow">${T('labHint', focusCostArgs())}</span>${(() => { const t = G.factionTotals(s, 0); return t.labCost ? `<span class="lab-cost" ${tip(T('labCostTip', { n: fmt(t.labCost, 1), pct: Math.round(G.LAB_FOCUS_COST * 100) }))}>${I('research')}−${fmt(t.labCost, 1)}</span>` : ''; })()}${(() => { const n = G.patentKeys(s, 0).length, m = G.patentMedal(n); return `<button class="lab-pats t${m}" data-action="empire-tab" data-tab="patents" ${tip(T('pmLabTip', { n }) + (m ? ' · ' + T('pm_' + m) : ''))}>${I('patent')}<b>${n}</b></button>`; })()}</div>${UI.labSlotInfo ? labSlotInfo(s, f, parts, slots) : ''}<div class="lab-rows">${body}</div></div>`;
   }
   // Aufklappbare Erklärung der Laborplätze: woher sie kommen, was schon erreicht ist, was als Nächstes fehlt
   function labSlotInfo(s, f, parts, slots) {
@@ -2163,6 +2365,7 @@
   function updateLabBits() {
     const f = UI.state.factions[0];
     document.querySelectorAll('[data-action="inv-focus"]').forEach(b => { const on = f.invFocus === b.dataset.key; b.classList.toggle('on', on); b.closest('.lab-row') && b.closest('.lab-row').classList.toggle('focus', on); });
+    document.querySelectorAll('.lab-panel').forEach(el => { el.outerHTML = labPanel(UI.state, f, el.classList.contains('compact')); });
     document.querySelectorAll('[data-inv]').forEach(el => { const [kind, id] = el.dataset.inv.split(':'); const inf = G.inventionInfo(f, kind, id, UI.state); const i = el.querySelector('.bar i'); if (i) i.style.width = Math.round(inf.prog * 100) + '%'; const e = el.querySelector('.lab-eta'); if (e) e.textContent = labEta(inf); });
     renderTopbar();
   }
@@ -2555,7 +2758,7 @@
       <div class="actions"><button class="btn" data-action="open-diplomacy">${I('back')} ${T('diplomacyTitle')}</button></div>`, 'wide');
   }
 
-  const MSG_ICON = { msgCharted: 'sensors', msgChartedOne: 'sensors', msgProbeFound: 'probe', msgPathDone: 'goal', msgStoryRace: 'ruin', msgSplinter: 'ruin', msgInterlude: 'ruin', msgTaskOpen: 'goal', msgTaskDone: 'goal', msgRumor: 'help', msgRumorDone: 'help', msgRumorRace: 'help', msgRumorGone: 'help', msgRelicSet: 'wonder', msgOmen: 'psi', msgContact: 'diplomacy', msgFleetArrived: 'fleet', msgProbe: 'probe', msgProjectDone: 'planetary', msgDefected: 'psi', msgPlanetDefected: 'psi', msgHiddenFound: 'sensors', msgInvented: 'research', msgInterim: 'flask', msgLicense: 'credits', msgPatentLost: 'flask', msgPlagued: 'event', msgPlagueDone: 'event', msgAnchored: 'planetary', msgTerraformed: 'planets', msgExtended: 'planetary', msgColonized: 'planets', msgInvadeWin: 'troops', msgPlanetLost: 'troops', msgInvadeFail: 'troops', msgInvadeRepelled: 'shield', msgBombarded: 'weapons', msgDamaged: 'repair', msgDamagedPop: 'repair', msgTierUp: 'planets', msgColonizedFull: 'planets', msgRepaired: 'repair', msgBombardDone: 'weapons', msgEliminated: 'sword', msgWarDeclared: 'sword', msgBankrupt: 'credits', msgResearchDone: 'research', msgResearchRedirect: 'lock', msgStoreFull: 'depot', msgBuilt: 'factory', msgShipBuilt: 'shipyard', msgCeasefireEnd: 'diplomacy', msgFocusUp: 'goal', msgFocusDown: 'goal', msgUnrest: 'morale', msgBattle: 'sword', msgMilestone: 'goal', msgRankUp: 'rank', msgPatMedal: 'patent', msgIntelThreat: 'sword', msgIntelColony: 'planets', msgIntelConquest: 'troops', msgIntelBattle: 'sword', msgIntelMoves: 'sensors' };
+  const MSG_ICON = { msgCharted: 'sensors', msgChartedOne: 'sensors', msgProbeFound: 'probe', msgPathDone: 'goal', msgStoryRace: 'ruin', msgSplinter: 'ruin', msgInterlude: 'ruin', msgTaskOpen: 'goal', msgTaskDone: 'goal', msgRumor: 'help', msgRumorDone: 'help', msgRumorRace: 'help', msgRumorGone: 'help', msgRelicSet: 'wonder', msgOmen: 'psi', msgContact: 'diplomacy', msgFleetArrived: 'fleet', msgProbe: 'probe', msgProjectDone: 'planetary', msgDefected: 'psi', msgPlanetDefected: 'psi', msgHiddenFound: 'sensors', msgInvented: 'research', msgInterim: 'flask', msgLicense: 'credits', msgPatentLost: 'flask', msgPlagued: 'event', msgPlagueDone: 'event', msgAnchored: 'planetary', msgTerraformed: 'planets', msgExtended: 'planetary', msgColonized: 'planets', msgInvadeWin: 'troops', msgPlanetLost: 'troops', msgInvadeFail: 'troops', msgInvadeRepelled: 'shield', msgBombarded: 'weapons', msgDamaged: 'repair', msgDamagedPop: 'repair', msgRaidLost: 'weapons', msgRaidWon: 'weapons', msgTierUp: 'planets', msgColonizedFull: 'planets', msgRepaired: 'repair', msgBombardDone: 'weapons', msgEliminated: 'sword', msgWarDeclared: 'sword', msgBankrupt: 'credits', msgResearchDone: 'research', msgResearchRedirect: 'lock', msgStoreFull: 'depot', msgBuilt: 'factory', msgShipBuilt: 'shipyard', msgCeasefireEnd: 'diplomacy', msgFocusUp: 'goal', msgFocusDown: 'goal', msgUnrest: 'morale', msgBattle: 'sword', msgMilestone: 'goal', msgRankUp: 'rank', msgPatMedal: 'patent', msgIntelThreat: 'sword', msgIntelColony: 'planets', msgIntelConquest: 'troops', msgIntelBattle: 'sword', msgIntelMoves: 'sensors' };
   function messageText(s, m) {
     const p = Object.assign({}, m.params);
     if (p.branch) p.branch = T('t_' + p.branch);
@@ -2573,7 +2776,8 @@
     if (p.project) p.project = T('pj_' + p.project);
     if (p.htask) p.htask = T('htN_' + p.htask);
     if (p.tier) p.tierN = T('tierName' + p.tier);
-    if (p.srcK) p.src = discSrc(p.srcK, p.srcN);
+    for (const k of ['n', 'c']) if (typeof p[k] === 'number' && !Number.isInteger(p[k])) p[k] = fmt(p[k], 1);
+    if (p.srcK) { p.src = discSrc(p.srcK, p.srcN); p.say = T('srcSay_' + p.srcK, { n: p.srcN || '' }); }
     if (p.pstep) p.pstep = T(p.pstep);
     if (['msgInvented', 'msgInterim', 'msgLicense', 'msgPatentLost'].includes(m.key)) p.item = unlockName({ kind: p.kind, id: p.item });
     if (m.key === 'msgResearchRedirect') { p.from = T('t_' + p.from); p.to = T('t_' + p.to); p.need = String(p.need || '').split(',').filter(Boolean).map(x => { const [k, v] = x.split(':'); return T('t_' + k) + ' ' + v; }).join(', '); }
@@ -3610,9 +3814,9 @@
   function refresh() { if (!UI.state) return; ST.Attention.invalidate(); renderTopbar(); if (ST.HomeUI) ST.HomeUI.applyMenus(UI.state); renderSide(); }
 
   ST.UI = Object.assign(UI, {
-    $, esc, toast, renderTopbar, renderSide, refresh, openModal, closeModal, seqPromise, seqGate, seqRelease, seqClick, peekModal, unpeekModal, modalHead, openResearch, openDiplomacy,
-    openMessages, openStats, drawChart, openMenu, openAbout, showGameOver, showNews, maybeBroadcast, showBroadcast, newsMode, showUnlock, showInventions, showLabReport, updateLabBits, labPanel, unlockName, showWonder, showEvent, showEventResult, playEvent, showArrivals, showDiscovery, fleetPickOf: fleetPick, pickLabels, showColony, showMoment, showLore, openLore, showChapter, pickChapter, showBriefing, showActTrailer, mailFromMsgs, mailBanner, urgentGate, openComm, mailArch, mailAllRead, mailOpen, mailAtt, mailUnread, showSplinter, showInterlude, showTask, showRumorDone, showOmen, showMission, showChoice, showChoiceResult, openChronicle, factionChip, messageText, costHtml, openGoals, showRankUp, showHonors, openEmpire, openBuildingDetail, openShipDetail, openShipRegister,
-    vmCall, vframe, replyBox, showPatentMedal, setupTooltips, mapTip, systemTipHtml, face, speciesOf, collectCanvases, tip, unreadCount, starsHtml, openWarTable, figure, voiceBox, eventFx, reqText,
+    $, esc, toast, dismissToast, reportPlan, replayAct, damageBox, discoverySpecial, toggleToastHist, placeDock, renderTopbar, renderSide, refresh, openModal, closeModal, seqPromise, seqGate, seqRelease, seqClick, peekModal, unpeekModal, modalHead, openResearch, openDiplomacy,
+    openMessages, turnReport, openStats, drawChart, openMenu, openAbout, showGameOver, showNews, maybeBroadcast, showBroadcast, newsMode, showUnlock, showInventions, showLabReport, updateLabBits, labPanel, unlockName, showWonder, showEvent, showEventResult, playEvent, showArrivals, showDiscovery, fleetPickOf: fleetPick, pickLabels, showColony, showMoment, showLore, openLore, showChapter, pickChapter, showBriefing, showActTrailer, mailFromMsgs, mailBanner, urgentGate, openComm, mailArch, mailAllRead, mailOpen, mailAtt, mailUnread, showSplinter, showInterlude, showTask, showRumorDone, showOmen, showMission, showChoice, showChoiceResult, openChronicle, factionChip, messageText, costHtml, openGoals, showRankUp, showHonors, openEmpire, openBuildingDetail, openShipDetail, openShipRegister,
+    vmCall, vframe, replyBox, showPromoIntro, showPatentMedal, setupTooltips, mapTip, systemTipHtml, face, speciesOf, collectCanvases, tip, unreadCount, starsHtml, openWarTable, figure, voiceBox, eventFx, reqText,
   });
   // Fensterstapel: ein Fenster, das aus einem anderen geöffnet wird, legt sich darüber.
   // Escape oder ✕ schließen nur das oberste und zeigen wieder das darunterliegende.

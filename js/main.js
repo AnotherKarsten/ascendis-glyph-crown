@@ -224,10 +224,11 @@
     ST.Audio.sfx('endturn');
     const msgStart = s.messages.length;
     Rn.R.intel = [];
+    UI.reportHit = new Set();
     try {
       await ST.Turn.endTurn(s, {
         resolveBattle: (b, side) => { overlay.classList.remove('show'); return ST.CombatUI.resolve(s, b, side); },
-        onProgress: async ev => { if (ev.type === 'report') { overlay.classList.remove('show'); await ST.CombatUI.showReport(s, ev.report); paintShipIcons(document); } },
+        onProgress: async ev => { if (ev.type === 'report') { overlay.classList.remove('show'); for (const h of ev.report.planetHits || []) UI.reportHit.add(h.planet); await ST.CombatUI.showReport(s, ev.report); paintShipIcons(document); } },
         onPhase: async fid => {
           const f = s.factions[fid];
           overlay.innerHTML = `<span class="dot" style="background:${f.color}"></span>${UI.esc(T('aiThinking', { name: f.name }))}`;
@@ -258,8 +259,14 @@
     if (UI.view && UI.view.type === 'fleet' && !s.fleets.find(f => f.id === UI.view.id)) UI.view = null;
     if (UI.view && UI.view.type === 'planet' && s.planets[UI.view.id].owner !== 0 && !G.isExplored(s, 0, s.planets[UI.view.id].systemId)) UI.view = null;
     UI.refresh(); paintShipIcons(document);
+    M.turnAll = s.messages.slice(msgStart);
     const myMsgs = s.messages.slice(msgStart).filter(m => m.fid === 0);
     const modals0 = UI.modalCount || 0;
+    // Ab hier sammeln sich die kurzen Meldungen für den Lagebericht am Ende der Folge
+    UI.notes = []; UI.momentShown = new Set();
+    try { await afterTurn(s, myMsgs, modals0); } finally { UI.notes = null; }
+  }
+  async function afterTurn(s, myMsgs, modals0) {
     turnSounds(myMsgs);
     UI.showNews(s, myMsgs);
     for (const m of myMsgs) if ((m.key === 'msgBuilt' || m.key === 'msgShipBuilt') && m.planetId != null) {
@@ -286,29 +293,22 @@
       UI.toast(UI.messageText(s, m), 'good', 'repair');
     }
     for (const m of myMsgs) if (m.key === 'msgWonderBuilt') (ST.PlanetView.pending[m.planetId] = ST.PlanetView.pending[m.planetId] || []).push({ kind: 'wonder', b: 'wonder' });
-    await processEvents();
-    if (s.over) { UI.showGameOver(); return; }
+    if (s.over) { UI.notes = null; await processEvents(); UI.showGameOver(); return; }
+    // Verluste zuerst: Bühnenbilder (Verlust, Überfall, Schaden vor allem anderen), dann Ehrungen
     await showMoments(s);
+    await processEvents();
     // Forschungserfolge feiern, mit dem, was jetzt möglich ist
-    // Ruhigere Runden: höchstens zwei Routinefenster (Forschungsstufe, Durchbruch) je Runde, der Rest als kurze Meldung
+    // Ruhigere Runden: höchstens ein Routinefenster (Forschungsstufe oder Durchbruch) je Runde, der Rest kommt in den Lagebericht
+    // Erfolge der Forschung: Zeile im Lagezentrum (oder Kurzmeldung) mit Knopf, der das Fenster mit allem Neuen öffnet
     UI.shownInv = new Set();
-    let routine = 2;
-    for (const m of myMsgs) if (m.key === 'msgResearchDone') {
-      if (routine-- > 0) await UI.showUnlock(m.params.branch, m.params.level);
-      else UI.toast(UI.messageText(s, m), 'gold', 'research');
-    }
-    // Erfindungen, die nicht schon mit der Forschungsstufe gezeigt wurden
-    const invMsgs = myMsgs.filter(m => m.key === 'msgInvented' && !UI.shownInv.has(m.invention));
-    const inv = invMsgs.map(m => [m.params.kind, m.params.item, m.patent, m.holder]);
-    if (inv.length && routine > 0) await UI.showInventions(inv);
-    else for (const m of invMsgs) UI.toast(UI.messageText(s, m), 'gold', 'flask');
+    for (const m of myMsgs) if (m.key === 'msgResearchDone') UI.toast(UI.messageText(s, m), 'gold', 'research', UI.replayAct(() => UI.showUnlock(m.params.branch, m.params.level), 'research'));
+    for (const m of myMsgs) if (m.key === 'msgInvented') UI.toast(UI.messageText(s, m), 'gold', 'flask', UI.replayAct(() => UI.showInventions([[m.params.kind, m.params.item, m.patent, m.holder]]), 'flask'));
     // Laborbericht: Zwischenergebnisse und Lizenzen als kurze Meldung; nur ein verlorener Wettlauf um ein Patent bekommt ein Fenster
     for (const m of myMsgs) if (m.key === 'msgInterim' || m.key === 'msgLicense') {
       const fx = m.key === 'msgInterim' && m.interim && m.interim.fx && m.interim.fx.length ? ' ' + m.interim.fx.map(([k, n]) => `+${n} ${T(k)}`).join(', ') + '.' : '';
       UI.toast(UI.messageText(s, m) + fx, 'good', m.key === 'msgLicense' ? 'credits' : 'flask');
     }
-    const lost = myMsgs.filter(m => m.key === 'msgPatentLost');
-    if (lost.length) await UI.showLabReport(lost.slice(-6));
+    for (const m of myMsgs.filter(m => m.key === 'msgPatentLost').slice(-6)) UI.toast(UI.messageText(s, m), '', 'flask');
     // Hinweis: Durchbruch in der nächsten Runde (einmal je Erfindung, nicht doppelt zur Stufenkarte)
     UI.nearShown = UI.nearShown || new Set();
     const near = G.labList(s.factions[0]).filter(x => x.eta <= 1 && !UI.nearShown.has(x.key));
@@ -332,14 +332,21 @@
     // und nie in derselben Runde wie die Botschaft des Rates oder nach schon drei Fenstern; vor Runde 5 auch nicht
     const f0 = s.factions[0], winFresh = f0.window != null && s.turn <= f0.window + 1;
     if (!winFresh && f0.councilIntro !== s.turn && s.turn >= 5 && (UI.modalCount || 0) - modals0 < 3) { await UI.showActTrailer(); await UI.showBriefing(); }
+    const tv0 = UI.modalCount || 0;
     await UI.maybeBroadcast(s, myMsgs);
+    const tvShown = (UI.modalCount || 0) > tv0;
     await showStory(s, myMsgs);
     if (s.pendingEvent) await UI.showEvent();
     await showArrivals(s);
+    // Lagebericht: alle gesammelten Meldungen der Runde an einem Ort
+    const notes = UI.notes || []; UI.notes = null;
+    // Sternenkurier: die Zeitung erscheint bei großen Ereignissen oder alle paar Runden (nicht direkt nach der Nachrichtensendung)
+    if (ST.Paper) { ST.Paper.collect(s, myMsgs, M.turnAll); if (ST.Paper.due(s, tvShown)) await ST.Paper.show(s, UI.reportPlan(s, notes, myMsgs).show); }
+    await UI.turnReport(s, notes, myMsgs);
     const props = s.proposals.filter(p => p.to === 0);
     if (props.length || UI.wantDiplo) { await UI.seqGate(); UI.wantDiplo = false; UI.openDiplomacy(); }
-    // Das Logbuch öffnet sich nur nach einer Schlacht von selbst (oder immer, wenn so eingestellt); sonst zeigt der Knopf oben die Zahl
-    else if (UI.unreadCount(s) && (ST.Save.getPref('logAuto', false) || myMsgs.some(m => m.reportId != null))) { await UI.seqGate(); UI.msgAll = false; UI.openMessages(); }
+    // Das Logbuch öffnet sich nur, wenn so eingestellt; sonst zeigt der Knopf oben die Zahl (der Lagebericht hat einen Knopf dorthin)
+    else if (UI.unreadCount(s) && ST.Save.getPref('logAuto', false)) { await UI.seqGate(); UI.msgAll = false; UI.openMessages(); }
   }
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   // Chronik der Ithraner: Missionen, neue Kapitel und die Wahl in der Reihenfolge, in der sie geschahen
@@ -369,11 +376,20 @@
     ST.Audio.sfx('select');
     // Erstbesuche eines Systems als Entdeckung feiern (immer, auch wenn das Ankunftsfenster abgeschaltet ist)
     const firstSys = [...new Set(list.filter(a => a.first).map(a => a.sysId))];
-    for (const sid of firstSys) await UI.showDiscovery(sid, list.filter(a => a.sysId === sid));
+    // Ein eigenes Fenster nur für die ersten Entdeckungen und für Systeme mit Spuren der Ithraner; sonst Zeile mit Knopf
+    for (const sid of firstSys) {
+      const here = list.filter(a => a.sysId === sid), special = UI.discoverySpecial(s, sid);
+      s.discN = (s.discN || 0) + 1;
+      if (special || s.discN <= 3) await UI.showDiscovery(sid, here);
+      else UI.toast(T('trDiscovered', { sys: s.systems[sid].name, fleet: here[0].name || T('fleet') }), 'gold', 'star', UI.replayAct(() => UI.showDiscovery(sid, here), 'star'));
+    }
     list = list.filter(a => !firstSys.includes(a.sysId));
     if (!list.length) return;
-    if (ST.Save.getPref('arrivals', true)) await UI.showArrivals(list);
-    else UI.toast(list.length === 1 ? T('arrTitleOne', { sys: s.systems[list[0].sysId].name }) : T('arrTitleMany', { n: list.length }), 'good', 'fleet');
+    // Weitere Ankünfte sind Routine: je System eine Zeile im Lagebericht mit Knopf zur Karte
+    for (const sid of [...new Set(list.map(a => a.sysId))]) {
+      const here = list.filter(a => a.sysId === sid);
+      UI.toast(here.length === 1 ? T('trArrived', { fleet: here[0].name || T('fleet'), sys: s.systems[sid].name }) : T('trArrivedMany', { n: here.length, sys: s.systems[sid].name }), 'good', 'fleet', { action: 'moment-system', id: sid, icon: 'star' });
+    }
   }
 
   // Musikstimmung aus der Lage: Bedrohung > Aufschwung > Ruhe
@@ -409,8 +425,10 @@
     // Ordensverleihung: Rangaufstieg und alle neuen Meilensteine zusammen in einem Fenster
     const ms = evs.filter(e => e.type === 'milestone').map(e => e.m), ranks = evs.filter(e => e.type === 'rank').map(e => e.rank);
     UI.refresh(); paintShipIcons(document);
-    if (ms.length || ranks.length) await UI.showHonors(ranks.length ? Math.max(...ranks) : null, ms);
-    for (const e of evs.filter(e => e.type === 'patmedal')) await UI.showPatentMedal(e.tier);
+    // Ehrungen sind Erfolge: Zeile mit Knopf zur Ordensverleihung statt eigenem Fenster
+    if (ranks.length) { const r = Math.max(...ranks); UI.toast(T('trRank', { rank: T('rank_' + r) }), 'gold', 'rank', UI.replayAct(() => UI.showHonors(r, ms), 'rank')); }
+    else if (ms.length) UI.toast(ms.length === 1 ? T('trMilestone', { name: T('ms_' + ms[0].id) }) : T('trMilestones', { n: ms.length }), 'gold', 'goal', UI.replayAct(() => UI.showHonors(null, ms), 'goal'));
+    for (const e of evs.filter(e => e.type === 'patmedal')) UI.toast(T('trPatMedal'), 'gold', 'patent', UI.replayAct(() => UI.showPatentMedal(e.tier), 'patent'));
   }
   // Besondere Momente aus den neuen Nachrichten: Erstkontakt, Krieg, Verlust, Untergang eines Volkes, Terraforming
   async function showMoments(s, standalone) {
@@ -431,7 +449,12 @@
     const lost = msgs.filter(m => (m.key === 'msgPlanetLost' || m.key === 'msgPlanetDefected') && m.planetId != null && s.planets[m.planetId].owner !== 0);
     if (lost.length) add('lost', { kind: 'lost', planetId: lost[0].planetId, other: s.planets[lost[0].planetId].owner, defected: lost[0].key === 'msgPlanetDefected', more: [...new Set(lost.slice(1).map(m => m.planetId))].filter(id => id !== lost[0].planetId) });
     for (const m of msgs) if (m.key === 'msgBombarded' && m.planetId != null && s.planets[m.planetId].owner === 0) add('b' + m.planetId, { kind: 'bombarded', planetId: m.planetId, other: m.other, lost: m.lost, hit: m.hit, dmg: m.dmg });
-    for (const m of msgs) if ((m.key === 'msgDamaged' || m.key === 'msgDamagedPop') && m.planetId != null && s.planets[m.planetId].owner === 0 && !msgs.some(x => x.key === 'msgBombarded' && x.planetId === m.planetId)) add('d' + m.planetId, { kind: 'damaged', planetId: m.planetId, other: m.other, dmg: m.dmg, lost: m.lost });
+    // Piratenüberfall verloren: Plünderung und Schäden in einem Bild
+    for (const m of msgs) if (m.key === 'msgRaidLost' && m.planetId != null && s.planets[m.planetId].owner === 0) {
+      const d = msgs.find(x => (x.key === 'msgDamaged' || x.key === 'msgDamagedPop') && x.planetId === m.planetId);
+      add('d' + m.planetId, { kind: 'damaged', planetId: m.planetId, other: d ? d.other : null, dmg: d ? d.dmg : null, lost: d ? d.lost : 0, raid: m.params });
+    }
+    for (const m of msgs) if ((m.key === 'msgDamaged' || m.key === 'msgDamagedPop') && m.planetId != null && s.planets[m.planetId].owner === 0 && !msgs.some(x => (x.key === 'msgBombarded' || x.key === 'msgRaidLost') && x.planetId === m.planetId) && !(UI.reportHit && UI.reportHit.has(s.planets[m.planetId].name))) add('d' + m.planetId, { kind: 'damaged', planetId: m.planetId, other: m.other, dmg: m.dmg, lost: m.lost });
     for (const m of msgs) if (m.key === 'msgInvadeRepelled' && m.planetId != null && s.planets[m.planetId].owner === 0) add('r' + m.planetId, { kind: 'repelled', planetId: m.planetId, other: m.other, att: m.att, def: m.def, dmg: m.dmg });
     for (const m of msgs) if (m.key === 'msgEliminated' && m.other != null && s.factions[0].contacts.includes(m.other)) add('e' + m.other, { kind: 'eliminated', other: m.other });
     // Planet ausgebaut: Städte wachsen, höhere Gebäudestufen frei
@@ -441,21 +464,37 @@
     // Schwerpunkt eine Stufe höher: Säulen-Szene auf der Heimatwelt (bzw. größten Welt)
     for (const m of msgs) if (m.key === 'msgFocusUp' && m.focus) { const home = s.planets.filter(p => p.owner === 0).sort((a, b) => (b.home ? 1 : 0) - (a.home ? 1 : 0) || b.pop - a.pop)[0]; add('fo' + m.focus, { kind: 'focusup', focus: m.focus, step: m.step, planetId: home ? home.id : null }); }
     for (const m of msgs) if (m.key === 'msgTerraformed' && m.planetId != null && s.planets[m.planetId].owner === 0) add('t' + m.planetId, { kind: 'terraform', planetId: m.planetId, from: m.params.from });
-    // Nicht mehr als drei Bühnenbilder auf einmal; der Rest steht in den Nachrichten
-    for (const m of list.slice(0, 3)) await UI.showMoment(m);
+    // Nicht mehr als drei Bühnenbilder auf einmal, Verluste und Schäden immer zuerst; der Rest steht im Lagebericht und Logbuch
+    // Erfolge (Stadtausbau, Werfthalle, Schwerpunkt, Terraforming) bekommen kein eigenes Fenster mehr: Zeile mit Knopf, Bild in der Zeitung
+    const SHOW = { tierup: 'msgTierUp', yardup: 'msgBuilt', focusup: 'msgFocusUp', terraform: 'msgTerraformed' };
+    for (const x of list.filter(x => SHOW[x.kind])) {
+      const src = msgs.find(mm => mm.key === SHOW[x.kind] && (x.kind === 'focusup' ? mm.focus === x.focus : mm.planetId === x.planetId));
+      UI.toast(src ? UI.messageText(s, src) : T('m_' + x.kind), 'gold', x.kind === 'yardup' ? 'shipyard' : x.kind === 'focusup' ? 'focus' : 'planets', UI.replayAct(() => UI.showMoment(x)));
+    }
+    for (let i = list.length - 1; i >= 0; i--) if (SHOW[list[i].kind]) list.splice(i, 1);
+    const PRIO = { lost: 0, damaged: 1, bombarded: 1, repelled: 2, threat: 3, war: 4, contact: 5, eliminated: 6 };
+    list.sort((a, b) => (PRIO[a.kind] ?? 9) - (PRIO[b.kind] ?? 9));
+    for (const m of list.slice(0, 3)) { await UI.showMoment(m); if (UI.momentShown && m.planetId != null) { UI.momentShown.add(m.planetId); for (const id of m.more || []) UI.momentShown.add(id); } }
+    // Beförderung: alle beförderten Flotten der Runde in einem Fenster (zählt nicht zu den drei), beim ersten Mal erklärt Kade
+    const promos = msgs.filter(m => m.key === 'msgFleetPromoted' && m.fleetId != null && s.fleets.some(f => f.id === m.fleetId && f.owner === 0));
+    if (promos.length) {
+      const fleets = []; for (const m of promos) { const e = fleets.find(x => x.id === m.fleetId); if (e) e.stars = Math.max(e.stars, m.stars || 1); else fleets.push({ id: m.fleetId, stars: m.stars || 1 }); }
+      fleets.sort((a, b) => b.stars - a.stars);
+      const first = !s.promoSeen; s.promoSeen = true;
+      await UI.showMoment({ kind: 'promo', fleets, first });
+      if (first) await UI.showPromoIntro(fleets[0].id);
+    }
     // Stapellauf: alle in dieser Runde fertigen Schiffe in einem Fenster (zählt nicht zu den drei)
     const lift = msgs.find(m => m.key === 'msgLiftoff');
     if (lift && ST.HomeUI) await ST.HomeUI.showLiftoff(lift.planetId);
     const built0 = msgs.filter(m => m.key === 'msgShipBuilt' && m.planetId != null && m.params && D.SHIPS[m.params.ship] && !(lift && m.params.ship === 'colony'));
     // Stapellauf als Szene nur für die erste Klasse ihrer Art, alle weiteren Schiffe als kurze Meldung
     s.launchSeen = s.launchSeen || [];
-    const built = built0.some(m => !s.launchSeen.includes(m.params.ship)) ? built0 : [];
-    if (!built.length) for (const m of built0) UI.toast(UI.messageText(s, m), 'good', 'shipyard');
-    for (const m of built0) if (!s.launchSeen.includes(m.params.ship)) s.launchSeen.push(m.params.ship);
-    if (built.length) {
-      const ships = {}, planets = [];
-      for (const m of built) { ships[m.params.ship] = (ships[m.params.ship] || 0) + 1; if (!planets.includes(m.planetId)) planets.push(m.planetId); }
-      await UI.showMoment({ kind: 'launch', ships, planets, planetId: planets[0] });
+    // Stapellauf: Kurzmeldung je Schiff, die erste Schiffsklasse ihrer Art mit Knopf zur Szene im Dock (das Bild kommt in die Zeitung)
+    for (const m of built0) {
+      const first = !s.launchSeen.includes(m.params.ship);
+      UI.toast(UI.messageText(s, m), first ? 'gold' : 'good', 'shipyard', first ? UI.replayAct(() => UI.showMoment({ kind: 'launch', ships: { [m.params.ship]: 1 }, planets: [m.planetId], planetId: m.planetId }), 'shipyard') : null);
+      if (first) s.launchSeen.push(m.params.ship);
     }
     if (standalone && UI.wantDiplo) { UI.wantDiplo = false; UI.openDiplomacy(); }
   }
@@ -488,6 +527,9 @@
     const a = el.dataset.action, s = M.state;
     const id = el.dataset.id != null ? +el.dataset.id : null;
     switch (a) {
+      case 'replay': { const f = UI.replay.get(id); if (!f) return; if (el.closest('#modal-root')) UI.closeModal(); f(); return; }
+      case 'toast-close': UI.dismissToast(el.closest('.toast')); return;
+      case 'toast-hist': UI.toggleToastHist(); return;
       case 'close-modal': if (el.classList.contains('modal-backdrop') && $('#modal-root .modal.locked')) return; UI.closeTop(); return;
       case 'new-game': newGameFromForm(); return;
       case 'continue': { try { const st = ST.Save.loadAutosave(); if (st) startGame(st); } catch (e) { UI.toast(T('importFailed'), 'bad'); } return; }
@@ -744,6 +786,7 @@
       case 'alloc-reset': { const pl = s.planets[id]; pl.alloc = G.defaultAlloc(s, pl); ST.Audio.sfx('click'); UI.refresh(); paintShipIcons($('#side')); return; }
       case 'tech-node': UI.treeFocus = true; if (el.dataset.view) UI.researchView = el.dataset.view; UI.openResearch(el.dataset.b, +el.dataset.n); return;
       case 'arrivals-pref': ST.Save.setPref('arrivals', el.checked); return;
+      case 'tr-log': UI.closeModal(); UI.msgAll = false; UI.openMessages(); return;
       case 'stance-set': { const fl = s.fleets.find(f => f.id === id); if (fl) { fl.stance = el.dataset.v; ST.Audio.sfx('click'); UI.renderSide(); paintShipIcons($('#side')); } return; }
       case 'launch-fleet': UI.closeModal(); UI.view = { type: 'fleet', id }; Rn.R.sel = { type: 'fleet', id }; UI.refresh(); paintShipIcons(document); return;
       case 'yard-ships': UI.closeModal(); UI.view = { type: 'planet', id }; UI.planetTab = 'ships'; Rn.R.sel = { type: 'planet', id }; UI.refresh(); paintShipIcons(document); return;
@@ -751,7 +794,7 @@
       case 'research-view': UI.researchView = el.dataset.v; ST.Save.setPref('researchView', el.dataset.v); ST.Audio.sfx('click'); UI.openResearch(UI.researchSel, UI.researchN); return;
       case 'lab-slots-info': { UI.labSlotInfo = !UI.labSlotInfo; ST.Audio.sfx('click'); if (document.querySelector('#modal-root .research-modal')) { UI.researchUnlockKeep = true; UI.openResearch(UI.researchSel, UI.researchN); } else UI.refreshLab && UI.refreshLab(); return; }
       case 'inv-front': { const f0 = s.factions[0]; if (G.invToFront(s, f0, el.dataset.key)) { ST.Audio.sfx('click'); const [kind, id] = el.dataset.key.split(':'); UI.toast(T('invFrontDone', { item: UI.unlockName({ kind, id }) }), 'gold', 'flask'); } if (document.querySelector('#modal-root .research-modal')) { UI.researchUnlockKeep = true; UI.openResearch(UI.researchSel, UI.researchN); } UI.renderTopbar(); return; }
-      case 'inv-focus': { const f0 = s.factions[0]; const on = G.setInventionFocus(f0, el.dataset.key); ST.Audio.sfx('click'); if (on) { const [kind, id] = on.split(':'); const inf = G.inventionInfo(f0, kind, id); UI.toast(T(inf.state === 'lab' ? 'invFocusSet' : 'invFocusPreSet', { item: UI.unlockName({ kind, id }), eta: inf.eta }), 'gold', 'focus'); } if (document.querySelector('#modal-root .research-modal')) { UI.researchUnlockKeep = true; UI.openResearch(UI.researchSel, UI.researchN); UI.renderTopbar(); } else { UI.updateLabBits(); UI.syncPreMarks(); UI.renderTopbar(); } return; }
+      case 'inv-focus': { const f0 = s.factions[0]; const on = G.setInventionFocus(f0, el.dataset.key); ST.Audio.sfx('click'); if (on) { const [kind, id] = on.split(':'); const inf = G.inventionInfo(f0, kind, id); UI.toast(T(inf.state === 'locked' ? 'invFocusPreSet' : 'invFocusSet', Object.assign({ item: UI.unlockName({ kind, id }), eta: inf.eta }, UI.focusCostArgs())), 'gold', 'focus'); } if (document.querySelector('#modal-root .research-modal')) { UI.researchUnlockKeep = true; UI.openResearch(UI.researchSel, UI.researchN); UI.renderTopbar(); } else { UI.updateLabBits(); UI.syncPreMarks(); UI.renderTopbar(); } return; }
       case 'unlock-info': UI.treeFocus = true; if (el.dataset.view) UI.researchView = el.dataset.view; UI.researchUnlock = { kind: el.dataset.kind, id: el.dataset.uid, also: [] }; UI.researchUnlockKeep = true; UI.openResearch(el.dataset.b, +el.dataset.n); ST.Audio.sfx('click'); return;
       case 'tree-unfocus': UI.treeFocus = false; UI.researchUnlock = null; ST.Audio.sfx('click'); UI.openResearch(UI.researchSel, UI.researchN); return;
       case 'unlock-info-close': UI.researchUnlock = null; UI.openResearch(UI.researchSel, UI.researchN); return;
@@ -971,6 +1014,7 @@
       const open = $('#modal-root').classList.contains('open') && !peek;
       if (UI.evSkip && (e.key === 'Escape' || e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); UI.evSkip(); return; }
       if (e.key === 'Escape') {
+        if ($('#toast-hist') && !$('#toast-hist').hidden) { UI.toggleToastHist(false); return; }
         if (Rn.R.destMode) { cancelDest(); return; }
         if (peek) { UI.unpeekModal(); return; }
         if (!open && ST.SysView.isOpen()) { ST.SysView.close(); return; }
@@ -990,7 +1034,7 @@
       else if (k === 'h') { const pl = M.state.planets[M.state.factions[0].home]; if (pl) { Rn.centerOn(M.state.systems[pl.systemId].x, M.state.systems[pl.systemId].y); } }
     });
   }
-  function cancelDest() { Rn.R.destMode = false; document.body.classList.remove('dest-mode'); document.querySelectorAll('#toasts [data-hint=dest]').forEach(e => e.classList.add('out')); }
+  function cancelDest() { Rn.R.destMode = false; document.body.classList.remove('dest-mode'); document.querySelectorAll('#toasts [data-hint=dest]').forEach(e => UI.dismissToast(e)); }
   // Tooltip für einen Planeten auf der Karte
   function planetMapTip(pl) {
     const s = M.state, own = pl.owner != null ? s.factions[pl.owner] : null;
@@ -1088,7 +1132,7 @@
     if (M.state && UI.planetViews && UI.planetViews.length) drawPlanetViews();
     if (!M.state) ST.TitleScene.frame(now);
     ST.Tutorial && ST.Tutorial.drawPortrait(Rn.R.time || now / 1000);
-    if (ST.Tutorial && M.state && now - (M.tutAt || 0) > 600) { M.tutAt = now; ST.Tutorial.update(); }
+    if (ST.Tutorial && M.state && now - (M.tutAt || 0) > 600) { M.tutAt = now; ST.Tutorial.update(); UI.placeDock(); }
     requestAnimationFrame(loop);
   }
 
@@ -1166,6 +1210,7 @@
     Rn.init($('#map'));
     setupMapInput();
     document.addEventListener('click', e => {
+      if (!e.target.closest('#toast-dock') && $('#toast-hist') && !$('#toast-hist').hidden) UI.toggleToastHist(false);
       const el = e.target.closest('[data-action]');
       if (!el || el.tagName === 'INPUT' || el.tagName === 'SELECT') return;
       if (el.tagName === 'BUTTON' && !['build', 'build-ship', 'select-planet', 'select-fleet', 'select-system'].includes(el.dataset.action)) ST.Audio.sfx('click');
@@ -1198,7 +1243,7 @@
   }
 
   M.processEvents = processEvents;
-  M.endTurn = endTurn; M.startGame = startGame; M.paintShipIcons = paintShipIcons; M.showTitle = showTitle;
+  M.endTurn = endTurn; M.startGame = startGame; M.paintShipIcons = paintShipIcons; M.showTitle = showTitle; M.showMoments = showMoments;
   ST.Main = M;
   window.addEventListener('DOMContentLoaded', boot);
 })();

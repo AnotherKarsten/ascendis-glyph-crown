@@ -309,7 +309,8 @@
   // Laborzeit nach Größe: klein 4, mittel 6, groß 9 Runden. Es laufen nur so viele gleichzeitig, wie es Laborplätze gibt,
   // die übrigen warten in der Reihe. Der Schwerpunkt-Stern holt eine Erfindung nach vorn und verdoppelt ihr Tempo.
   const INV_TURNS = [4, 6, 9];
-  const INV_FOCUS_MULT = 2, INV_AHEAD_MULT = 1.5, LAB_PER_SLOT = 8, RANK_SLOT = 6;
+  // Der Schwerpunkt hat einen Preis: Solange er im Labor läuft, fehlen der Wissenschaft 25 % der Forschungspunkte.
+  const INV_FOCUS_MULT = 2, INV_AHEAD_MULT = 1.5, LAB_PER_SLOT = 8, RANK_SLOT = 6, LAB_FOCUS_COST = 0.25;
   function invDef(kind, id) { return kind === 'ship' ? D.SHIPS[id] : kind === 'building' ? D.BUILDINGS[id] : kind === 'tech' ? D.TECHS[id] : D.PROJECTS[id]; }
   // Größe einer Erfindung: 0 klein (bis Stufe 2), 1 mittel (bis Stufe 5), 2 groß
   function invTier(kind, id) { const def = invDef(kind, id); const m = def && def.req ? Math.max(...Object.values(def.req)) : 1; return m <= 2 ? 0 : m <= 5 ? 1 : 2; }
@@ -656,6 +657,10 @@
       if (fl.ships.freighter && fl.systemId != null) tot.trade += tradeIncome(state, fl);
     }
     tot.credits += tot.trade;
+    // Laborfokus: ein Viertel der Forschungspunkte geht ins Labor statt in die Wissenschaft
+    const fac = state.factions[fid];
+    tot.researchGross = tot.research; tot.labCost = 0;
+    if (fac && focusActive(fac)) { tot.labCost = tot.research * LAB_FOCUS_COST; tot.research -= tot.labCost; }
     return tot;
   }
 
@@ -1637,7 +1642,7 @@
 
   ST.Game = {
     noteDisc, chart, flushDiscoveries,
-    migrate, focusOf, focusFx, focusDirty, checkFocus, inventionList, invented, discoveryChance, inventionInfo, inventionRate, labList, setInventionFocus, labQueue, labSlots, labSlotParts, LAB_PER_SLOT, RANK_SLOT, invToFront, invTier, invTurns, INV_TURNS,
+    migrate, focusOf, focusFx, focusDirty, checkFocus, inventionList, invented, discoveryChance, inventionInfo, inventionRate, labList, setInventionFocus, labQueue, labSlots, labSlotParts, LAB_PER_SLOT, RANK_SLOT, LAB_FOCUS_COST, focusActive, invToFront, invTier, invTurns, INV_TURNS,
     patentHolder, patentMult, PATENT_CUT, PATENT_PTS, PATENT_MEDALS, MEDAL_PTS, patentKeys, patentMedal, patentScore, licenseFee, rivalsOn, invDef, invKey, hasForge, isNeutron, maxMissiles, projectOption, fleetTroops, plaguePossible, plague,
     anchorPossible, anchor, cargoCap, loadMissiles, unloadMissiles, traitOf, isFeud,
     rand, randInt, pick, dist, newGame, faction, lvl, bl, wonderFx, wonderOption, digOption, techReq, canResearch, redirectResearch, defaultAlloc, maxPop, LORE_CHAPTERS, techMult, maxDef, planetShield, planetAtk, planetTroops,

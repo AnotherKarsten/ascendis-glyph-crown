@@ -667,7 +667,8 @@
           ${report.fled && (report.fled.A || report.fled.D) ? `<div><span>${T('psiFled')}</span><b>${report.fled.A} / ${report.fled.D}</b></div>` : ''}
         </div>
         ${report.planetsDown.length ? `<p class="warn">${T('planetDefDown', { list: report.planetsDown.map(UI.esc).join(', ') })}</p>` : ''}
-        ${(report.planetHits || []).map(h => `<p class="warn">${ST.icon('repair')} ${T(h.lost > 0 ? 'repPlanetHitPop' : 'repPlanetHit', { planet: UI.esc(h.planet), t: h.taken, n: h.n, p: fmt(h.lost, 1) })}</p>`).join('')}
+        ${(report.planetHits || []).map(h => { const pl = state.planets.find(p => p.name === h.planet && p.owner === 0);
+          return `<p class="warn">${ST.icon('repair')} ${T(h.lost > 0 ? 'repPlanetHitPop' : 'repPlanetHit', { planet: UI.esc(h.planet), t: h.taken, n: h.n, p: fmt(h.lost, 1) })}</p>${pl ? UI.damageBox(state, pl, G.damaged(pl)) : ''}`; }).join('')}
         <div class="actions"><button class="btn primary" id="rep-ok">${T('continue')}</button></div></div>`, 'wide report-modal');
       ST.Main && ST.Main.paintShipIcons(m);
       if (human) {

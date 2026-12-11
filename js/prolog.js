@@ -48,9 +48,10 @@
     for (const s of P.ships.concat(P.pir || [])) { s.trail.unshift({ x: s.x, y: s.y }); if (s.trail.length > 18) s.trail.pop(); }
     // Schwarzflaggen: auf Abstand zum Führungsjäger, nach dem Gefecht entweder zerstört oder auf der Flucht
     for (const q of P.pir || []) {
-      if (q.flee) { q.x += Math.cos(q.fa) * 30 * dt; q.y += Math.sin(q.fa) * 30 * dt; q.a = Math.max(0, q.a - dt * 0.5); turn(q, q.fa, dt); continue; }
+      if (q.flee) { const v = q.fs || 30; q.x += Math.cos(q.fa) * v * dt; q.y += Math.sin(q.fa) * v * dt; q.a = Math.max(0, q.a - dt * 0.5); turn(q, q.fa, dt); continue; }
       const dx = q.tx - q.x, dy = q.ty - q.y; q.x += dx * Math.min(1, dt * 1.2); q.y += dy * Math.min(1, dt * 1.2);
-      turn(q, Math.atan2(lead.y - q.y, lead.x - q.x), dt);
+      // Nach gewonnenem Gefecht der Piraten: sie bleiben beim Stein und wenden sich ihm zu
+      turn(q, q.guard ? Math.atan2(P.sig.y - q.y, P.sig.x - q.x) : Math.atan2(lead.y - q.y, lead.x - q.x), dt);
     }
   }
   function turn(s, want, dt) { let d = want - s.ang; while (d > Math.PI) d -= TAU; while (d < -Math.PI) d += TAU; s.ang += d * Math.min(1, dt * 5); }
@@ -85,6 +86,14 @@
       } else if (!P.dust || t - P.dust < 2.5) {
         // Der Stein: dunkler Brocken mit violett glimmenden Zeichen, zerfällt nach dem Strahl zu Staub
         const k = P.dust ? Math.min(1, (t - P.dust) / 2.5) : 0, r = 9 * Math.min(1.6, sz * 0.35);
+        // Aufglühen: Der Stein erwacht und vertreibt die Schwarzflaggen (nur nach verlorenem Gefecht)
+        if (P.flare != null && !P.dust) {
+          const ft = t - P.flare, up = Math.min(1, ft / 0.6);
+          glowAt(ctx, q.x, q.y, r * (4 + 3 * up) + 6 * Math.sin(t * 7), '215,185,255', 0.35 + 0.45 * up);
+          ctx.save(); ctx.globalCompositeOperation = 'lighter';
+          for (let i = 0; i < 3; i++) { const ph = ((ft * 0.8) + i / 3) % 1; ctx.strokeStyle = `rgba(215,185,255,${0.7 * (1 - ph) * up})`; ctx.lineWidth = 2.5 - ph * 1.5; ctx.beginPath(); ctx.arc(q.x, q.y, r + ph * 90, 0, TAU); ctx.stroke(); }
+          ctx.restore();
+        }
         ctx.save(); ctx.globalAlpha = 1 - k;
         glowAt(ctx, q.x, q.y, r * 3, '190,140,255', 0.35 + 0.25 * Math.sin(t * 3));
         ctx.fillStyle = '#2a2433'; ctx.strokeStyle = '#4a405a'; ctx.lineWidth = 1; ctx.beginPath();
@@ -300,7 +309,7 @@
   async function run(s) {
     const f = s.factions[0], h = s.planets[f.home];
     if (!h || P.on) return;
-    P.on = true; P.fading = false; P.sys = h.systemId; P.home = h.id; P.hIdx = -1; P.ships = []; P.pir = []; P.fx = []; P.sig = null; P.stone = false; P.beam = null; P.dust = null; P.want = null; P.to = null; P.anchor = null;
+    P.on = true; P.fading = false; P.sys = h.systemId; P.home = h.id; P.hIdx = -1; P.ships = []; P.pir = []; P.fx = []; P.sig = null; P.stone = false; P.beam = null; P.flare = null; P.dust = null; P.want = null; P.to = null; P.anchor = null;
     P.abortP = new Promise((_, rej) => { P.abort = () => rej(SKIP); }); P.abortP.catch(() => {});
     document.body.classList.add('prolog');
     const R = Rn().R, sys = s.systems[P.sys];
@@ -346,10 +355,21 @@
       clearGoal();
       ST.Audio.setMood('tension');
       const t0 = Rn().R.time;
-      if (won) { for (const q of P.pir) { P.fx.push({ x: q.x, y: q.y, t0: t0 + Math.random() * 0.3 }); q.a = 0; } ST.Audio.sfx('explosion'); }
-      else for (const q of P.pir) { q.flee = true; q.fa = Math.atan2(q.y, q.x) + (Math.random() - 0.5) * 0.6; }
-      await guard(sleep(900));
-      await guard(say(won ? 'proK5w' : 'proK5l'));
+      if (won) {
+        for (const q of P.pir) { P.fx.push({ x: q.x, y: q.y, t0: t0 + Math.random() * 0.3 }); q.a = 0; } ST.Audio.sfx('explosion');
+        await guard(sleep(900));
+        await guard(say('proK5w'));
+      } else {
+        // Verloren: Wir ziehen uns sichtbar zurück, die Schwarzflaggen bleiben am Stein. Dann erwacht der Stein und vertreibt sie.
+        for (const q of P.pir) { q.guard = true; q.tx = P.sig.x + (q.tx - P.sig.x) * 0.7; q.ty = P.sig.y + (q.ty - P.sig.y) * 0.7; }
+        const ds = len(P.sig), back = { x: P.sig.x / ds * Math.max(ds * 0.45, ds - 42), y: P.sig.y / ds * Math.max(ds * 0.45, ds - 42) };
+        await guard(Promise.all([fly(back, 30), say('proK5l')]));
+        P.flare = Rn().R.time; ST.Audio.sfx('alarm');
+        await guard(sleep(1100));
+        for (const q of P.pir) { q.flee = true; q.fs = 46; q.fa = Math.atan2(q.y - P.sig.y, q.x - P.sig.x) + (Math.random() - 0.5) * 0.5; }
+        await guard(sleep(800));
+        await guard(say('proK5l2'));
+      }
       P.pir = [];
       // Der Stein feuert auf die Hauptstadt und zerfällt
       P.beam = Rn().R.time; ST.Audio.jingle('window', true) || ST.Audio.sfx('research');

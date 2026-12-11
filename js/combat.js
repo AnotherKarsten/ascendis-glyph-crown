@@ -418,7 +418,7 @@
       const before = G.fleetStars(fl);
       fl.xp = (fl.xp || 0) + (b.winner === side ? 2 : 1);
       const now = G.fleetStars(fl);
-      if (now > before) promos.push({ fid: fl.owner, name: fl.name, stars: now, side });
+      if (now > before) promos.push({ fid: fl.owner, fleetId: fl.id, name: fl.name, stars: now, side });
     }
     // Rückzug: Überlebende fliegen zum nächsten eigenen System
     if (b.retreated) {
@@ -449,7 +449,7 @@
     if (state.stats && ((b.a === 0 && b.winner === 'A') || (b.d === 0 && b.winner === 'D'))) state.stats.battlesWon++;
     if (state.reports.length > 200) state.reports.shift();
     for (const fid of [b.a, b.d]) if (fid >= 0) G.message(state, fid, 'msgBattle', { system: sys.name }, { reportId: report.id });
-    for (const pr of promos) if (pr.fid === 0) G.message(state, 0, 'msgFleetPromoted', { name: pr.name, rank: 'vet_' + pr.stars }, { reportId: report.id });
+    for (const pr of promos) if (pr.fid === 0) G.message(state, 0, 'msgFleetPromoted', { name: pr.name, rank: 'vet_' + pr.stars }, { reportId: report.id, fleetId: pr.fleetId, stars: pr.stars });
     // Piraten (Index −1) haben weder Ansehen noch Welten
     if (b.a >= 0) G.adjustAttitude(state, b.d, b.a, -5);
     for (const fid of [b.a, b.d]) if (fid >= 0) G.checkElimination(state, fid);

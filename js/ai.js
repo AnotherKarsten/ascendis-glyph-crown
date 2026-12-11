@@ -566,8 +566,12 @@
     const sc = x => (pref[x.kind] || 1) * (war && x.kind === 'ship' ? 1.8 : 1) / (1 + G.invTier(x.kind, x.id) * 0.25) + ((f.invProg && f.invProg[x.key]) || 0) * 3;
     const order = q.slice().sort((a, b) => sc(b) - sc(a));
     f.invOrder = order.map(x => x.key);
-    if (f.invFocus && !(f.inv && f.inv[f.invFocus]) && q.some(x => x.key === f.invFocus)) return;
-    f.invFocus = order[0].key;
+    // Der Schwerpunkt kostet 25 % Forschung: nur wenn es sich lohnt, also im Patent-Wettlauf mit einem bekannten Volk
+    // oder bei Schiffen im Krieg. Ein laufender Schwerpunkt bleibt, solange der Grund besteht.
+    const worth = x => x && !(G.patentHolder(state, x.key) != null) && (G.rivalsOn(state, f.id, x.key).some(r => !r.done) || (war && x.kind === 'ship'));
+    const cur = f.invFocus && q.find(x => x.key === f.invFocus);
+    if (cur && worth(cur)) return;
+    f.invFocus = worth(order[0]) ? order[0].key : null;
   }
   ST.AI = { takeTurn, chooseInventionFocus };
 })();

@@ -2038,6 +2038,46 @@
     }
     if (down) { ctx.fillStyle = 'rgba(40,10,10,0.18)'; ctx.fillRect(0, 0, W, H); }
   };
+  // Beförderung: Flotte in Formation, die bisherigen Sterne leuchten, der neue fliegt im Bogen ein und rastet mit Lichtring ein
+  const star5 = (ctx, x, y, r, fill, a) => {
+    ctx.save(); ctx.globalAlpha = a == null ? 1 : a; ctx.fillStyle = fill; ctx.beginPath();
+    for (let i = 0; i < 10; i++) { const ang = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r; ctx.lineTo(x + Math.cos(ang) * rr, y + Math.sin(ang) * rr); }
+    ctx.closePath(); ctx.fill(); ctx.restore();
+  };
+  DRAW.promo = (ctx, W, H, t, pl, o) => {
+    const age = o.age == null ? 9 : o.age, col = o.color || '#4da3ff', crgb = hexRgb(col), n = Math.max(1, Math.min(3, +o.kind || 1)), cls = o.cls || 'cruiser';
+    const SH = ST.DATA && ST.DATA.SHIPS, size = (SH && SH[cls] && SH[cls].size) || 2, hs = 3.6 + Math.min(4, size) * 0.7;
+    space(ctx, W, H, t, 233, [crgb, '255,210,120', '60,50,110']);
+    // Ehrenspalier: Lichtbahnen von unten
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 5; i++) { const x = W * (0.2 + i * 0.15), a = 0.06 + 0.04 * Math.sin(t * 1.5 + i); const g = ctx.createLinearGradient(0, H, 0, 0); g.addColorStop(0, `rgba(255,210,120,${a})`); g.addColorStop(1, 'rgba(255,210,120,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(x - 30, H); ctx.lineTo(x - 4, 0); ctx.lineTo(x + 4, 0); ctx.lineTo(x + 30, H); ctx.fill(); }
+    ctx.restore();
+    // Formation: Begleitschiffe links und rechts versetzt, das größte Schiff in der Mitte
+    const cx = W * 0.64, cy = H * 0.66 + Math.sin(t * 0.7) * 3;
+    const extra = String(o.extra || '').split(',').filter(c => c && SH && SH[c]).slice(0, 4);
+    extra.forEach((c, i) => { const side = i % 2 ? 1 : -1, k = 1 + (i >> 1); ship(ctx, cx + side * W * 0.11 * k - 16 * k, cy - 22 * k + Math.sin(t * 0.9 + i) * 2, 2.2, col, 0, c, 0.5); });
+    ship(ctx, cx, cy, hs, col, 0, cls, 0.7);
+    // Sterne über der Flotte: bisherige leuchten schon, der neue fliegt ein (0,6–1,9 s) und rastet ein
+    const sy = H * 0.34, gap = 54, x0 = cx - gap, SR = 19;
+    for (let i = 0; i < 3; i++) {
+      const x = x0 + i * gap;
+      star5(ctx, x, sy, SR, 'rgba(255,255,255,0.12)');
+      if (i < n - 1) { glow(ctx, x, sy, 36, '255,210,120', 0.35); star5(ctx, x, sy, SR, '#ffd36b'); }
+    }
+    const nx = x0 + (n - 1) * gap, p = clamp((age - 0.6) / 1.3), e = 1 - Math.pow(1 - p, 3);
+    const fx = W * 0.95 + (nx - W * 0.95) * e, fy = H * 0.9 + (sy - H * 0.9) * e - Math.sin(e * Math.PI) * H * 0.35;
+    if (p < 1) {
+      for (let k = 1; k <= 8; k++) { const q = Math.max(0, e - k * 0.03); const tx = W * 0.95 + (nx - W * 0.95) * q, ty = H * 0.9 + (sy - H * 0.9) * q - Math.sin(q * Math.PI) * H * 0.35; glow(ctx, tx, ty, 10 - k, '255,220,140', 0.5 * (1 - k / 9) * (p > 0 ? 1 : 0)); }
+      if (p > 0) { glow(ctx, fx, fy, 26, '255,220,140', 0.6); star5(ctx, fx, fy, 12 + 4 * e, '#ffe08a', p); }
+    } else {
+      const lock = age - 1.9;
+      glow(ctx, nx, sy, 34 + 6 * Math.sin(t * 4), '255,210,120', 0.5);
+      star5(ctx, nx, sy, SR + Math.max(0, 8 - lock * 14), '#ffd36b');
+      if (lock < 1.2) { const r = SR + lock * 90; ctx.strokeStyle = `rgba(255,220,140,${0.8 * (1 - lock / 1.2)})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(nx, sy, r, 0, TAU); ctx.stroke(); }
+      // Funkenregen über der Formation
+      const r = rnd(77); for (let i = 0; i < 34; i++) { const sp = 20 + r() * 40, y = (r() * H * 0.6 + (t * sp)) % (H * 0.8), x = cx + (r() - 0.5) * W * 0.6; ctx.fillStyle = `rgba(255,${200 + r() * 50},120,${0.5 * Math.min(1, lock)})`; ctx.fillRect(x, y, 2, 2); }
+    }
+  };
   // ---------- Heimatwelt-Epoche ----------
   // Kammer unter der Hauptstadt: 0 versiegeltes Tor, 1 Vorkammer (Sternendecke, Kapseln), 2 Schreibstube (Tafeln), 3 Herz (Sternkarte aus Licht)
   DRAW.chamber = (ctx, W, H, t, pl, o) => {

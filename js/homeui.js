@@ -99,8 +99,8 @@
       <div class="rd-vs"><span>${I('event')} ${T('rdPir')} <b>${fmt(v.p)}</b></span><span class="rd-bar"><i style="width:${v.chance}%"></i></span><span>${T('rdOurs')} <b>${fmt(v.def)}</b> ${I('defense')}</span></div></div>`;
   }
   async function showRaidWarn(s, msgs) {
-    // Ausgang der Schlacht (der Bericht kam schon): kurze Meldung mit Beute oder Verlust
-    for (const x of msgs) if (x.raidDone) { UI().toast(T(x.key, Object.assign({}, x.params, { planet: esc(x.params.planet) })), x.raidDone === 'won' ? 'gold' : 'bad', 'weapons'); }
+    // Ausgang der Schlacht (der Bericht kam schon): Beute als kurze Meldung; eine Niederlage zeigt die Szene „Überfall“ und der Lagebericht
+    for (const x of msgs) if (x.raidDone === 'won') { UI().toast(T(x.key, Object.assign({}, x.params, { planet: esc(x.params.planet) })), x.raidDone === 'won' ? 'gold' : 'bad', 'weapons'); }
     const m = msgs.find(x => x.raidWarn); if (!m) return;
     const f = s.factions[0], h = s.planets[f.home], v = H().raidVals(s, f); if (!v) return;
     const stat = (icon, label, val) => `<div class="col-stat">${I(icon)}<span class="sub">${label}</span><b>${val}</b></div>`;
