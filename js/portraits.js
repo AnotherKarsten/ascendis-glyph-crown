@@ -254,12 +254,62 @@
     },
   });
 
+  // Feste Figuren: fein gezeichnete Vektorbilder aus figures.js, darüber Atmen, Blinzeln und Sprechen
+  const FIG_IMG = {};
+  function whoOf(species, o) {
+    if (o.who) return o.who;
+    if (species === 'ithran') return 'oruneth';
+    if (species === 'anchor') return 'ottavan';
+    if (species !== 'human') return null;
+    return o.advisor ? 'kade' : o.varo ? 'varo' : o.elder ? 'aurel' : 'kit';
+  }
+  function figure(ctx, w, h, who, color, t, o) {
+    const seed = o.seed != null ? o.seed : 1, key = who + '|' + color + '|' + (who === 'kit' ? seed : '');
+    let f = FIG_IMG[key];
+    if (!f) {
+      const img = new Image();
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(ST.Figures.svg(who, color, seed));
+      let hsh = 0; for (const ch of key) hsh = (hsh * 31 + ch.charCodeAt(0)) % 997;
+      f = FIG_IMG[key] = { img, spec: ST.Figures.spec(who, seed), off: hsh / 97 };
+    }
+    if (!f.img.complete || !f.img.naturalWidth) return;
+    const sp = f.spec, sx = w / 200, sy = h / 230;
+    ctx.save();
+    ctx.translate(0, Math.sin(t * 1.2 + f.off) * sp.bob * sy);
+    ctx.drawImage(f.img, 0, 0, w, h);
+    ctx.scale(sx, sy);
+    // Blinzeln: etwa alle vier Sekunden kurz, je Figur versetzt
+    const bp = (t + f.off) % 4.3;
+    if (bp < 0.16) {
+      const k = Math.sin(bp / 0.16 * Math.PI);
+      for (const [ex, ey, rx, ry] of sp.eyes) {
+        ctx.fillStyle = sp.lid; ctx.beginPath(); ctx.ellipse(ex, ey - ry * (1 - k) * 0.5, rx + 0.4, ry * (0.5 + k * 0.6), 0, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = sp.lash; ctx.lineWidth = 1.5; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(ex - rx, ey + 0.4); ctx.quadraticCurveTo(ex, ey + ry * 0.55 * k + 0.6, ex + rx, ey + 0.4); ctx.stroke();
+      }
+    }
+    // Sprechen: Mund öffnet sich im Rhythmus der Silben
+    if (o.talk) {
+      const v = Math.max(0, Math.sin(t * 11) * 0.55 + Math.sin(t * 6.7 + 1) * 0.45) * (Math.sin(t * 1.4) > -0.5 ? 1 : 0.2);
+      if (v > 0.05) {
+        const [mx, my, mw] = sp.mouth, oh = 1 + v * 3.6;
+        ctx.save(); ctx.beginPath(); ctx.ellipse(mx, my + oh * 0.4, mw, oh, 0, 0, Math.PI * 2); ctx.fillStyle = sp.inner; ctx.fill(); ctx.clip();
+        ctx.fillStyle = '#efe8de'; ctx.fillRect(mx - mw, my - oh, mw * 2, oh * 0.75);
+        ctx.fillStyle = 'rgba(200,90,100,0.55)'; ctx.beginPath(); ctx.ellipse(mx, my + oh * 1.2, mw * 0.6, oh * 0.45, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+
   function draw(ctx, w, h, species, color, t, opts) {
     opts = opts || {};
     const col = hexRgb(color);
     ctx.save();
     if (!opts.bare) background(ctx, w, h, col, t || 0);
-    (SPECIES[species] || SPECIES.human)(ctx, w, h, col, t || 0, opts);
+    const who = ST.Figures && whoOf(species, opts);
+    if (who && ST.Figures.has(who)) figure(ctx, w, h, who, color, t || 0, opts);
+    else (SPECIES[species] || SPECIES.human)(ctx, w, h, col, t || 0, opts);
     // Rahmenlicht
     if (opts.bare) { ctx.restore(); return; }
     const v = ctx.createRadialGradient(w / 2, h / 2, w * 0.35, w / 2, h / 2, w * 0.75);

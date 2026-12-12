@@ -229,7 +229,7 @@
       ST.Audio.jingle('launch', true) || ST.Audio.sfx('fanfare');
     });
   }
-  const solenFig = sz => `<canvas class="face fig" width="${sz}" height="${Math.round(sz * 1.15)}" data-species="human" data-seed="4" data-color="#6fa8dc" data-talk="1" data-bare="1"></canvas>`;
+  const solenFig = sz => `<canvas class="face fig" width="${sz}" height="${Math.round(sz * 1.15)}" data-species="human" data-seed="4" data-who="solen" data-color="#6fa8dc" data-talk="1" data-bare="1"></canvas>`;
   function solenCall() {
     const fr = sub => UI().vframe({ bg: 'ev:vmbg', kind: 'council', person: solenFig(170), tag: `${I('goal')} ${T('cnName')} · ${T('proSTag')}`, sub, big: true });
     return UI().vmCall({ cls: 'council-call no-chr', top: T('vmIncoming'), who: T('cnName'), role: T('cnRole'), connect: true,

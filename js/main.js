@@ -1224,7 +1224,7 @@
       if (!c.dataset.w) { c.dataset.w = c.width; c.dataset.h = c.height; c.style.width = c.width + 'px'; c.style.height = c.height + 'px'; c.width *= dpr; c.height *= dpr; }
       const ctx = c.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       if (c.dataset.bare) ctx.clearRect(0, 0, +c.dataset.w, +c.dataset.h);
-      ST.Portraits.draw(ctx, +c.dataset.w, +c.dataset.h, c.dataset.species || 'human', c.dataset.color || '#4da3ff', t, { advisor: !!c.dataset.advisor, varo: !!c.dataset.varo, elder: !!c.dataset.elder, bare: !!c.dataset.bare, seed: c.dataset.seed != null ? +c.dataset.seed : null, talk: c.dataset.talk === '1' || (c.dataset.talk === 'news' && UI.newsTalking) });
+      ST.Portraits.draw(ctx, +c.dataset.w, +c.dataset.h, c.dataset.species || 'human', c.dataset.color || '#4da3ff', t, { advisor: !!c.dataset.advisor, varo: !!c.dataset.varo, elder: !!c.dataset.elder, who: c.dataset.who || null, bare: !!c.dataset.bare, seed: c.dataset.seed != null ? +c.dataset.seed : null, talk: c.dataset.talk === '1' || (c.dataset.talk === 'news' && UI.newsTalking) });
     }
   }
 

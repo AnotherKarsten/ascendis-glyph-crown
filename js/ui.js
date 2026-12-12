@@ -616,11 +616,11 @@
   }
   // ---------- Eigener Fund als Videobotschaft: Funkruf vom Finder, Fundstück, Einordnung durch Dr. Varo ----------
   function vmCaller(s, rec) {
-    const src = rec.src, face = (seed, col) => `<canvas class="face fig" width="170" height="196" data-species="human" data-seed="${seed}" data-color="${col}" data-talk="1" data-bare="1"></canvas>`;
+    const src = rec.src, face = (seed, col, who) => `<canvas class="face fig" width="170" height="196" data-species="human" data-seed="${seed}"${who ? ` data-who="${who}"` : ''} data-color="${col}" data-talk="1" data-bare="1"></canvas>`;
     if ((src === 'echo' || src === 'rumor') && rec.capt) return { fig: face(rec.captSeed || 0, s.factions[0].color), bg: 'bridge', bgFrom: rec.captSeed || 0,
       name: T(rec.captFem ? 'vmCaptF' : 'vmCaptM', { name: esc(rec.capt) }), role: T('vmRoleCapt', { fleet: esc(rec.fleet || ''), cls: rec.cls ? T('s_' + rec.cls) : '' }) };
-    if (src === 'research') return { fig: face(8, '#5fd3d3'), bg: 'lab', name: T('vmLabName'), role: T('vmLabRole') };
-    if (src === 'trader') return { fig: face(5, '#f0c060'), bg: 'trade', name: T('vmTradeName'), role: T('vmTradeRole', { planet: rec.planetId != null ? esc(s.planets[rec.planetId].name) : '' }) };
+    if (src === 'research') return { fig: face(8, '#5fd3d3', 'meral'), bg: 'lab', name: T('vmLabName'), role: T('vmLabRole') };
+    if (src === 'trader') return { fig: face(5, '#f0c060', 'brandt'), bg: 'trade', name: T('vmTradeName'), role: T('vmTradeRole', { planet: rec.planetId != null ? esc(s.planets[rec.planetId].name) : '' }) };
     return { fig: figure('varo', 170, 'data-talk="1" data-bare="1"'), bg: 'office', name: T('varoName'), role: T('varoRoleFull'), varo: true };
   }
   // Bild einer Videobotschaft: animierter Hintergrund, Sprecher davor (oder als kleines Bild im Bild), Untertitel
@@ -668,7 +668,7 @@
   }
   // Sprecher der Story-Botschaften als großes Bild (vor dem Hintergrund) oder kleines Bild im Bild
   const varoFig = sz => figure('varo', sz, 'data-talk="1" data-bare="1"');
-  const haasFig = sz => `<canvas class="face fig" width="${sz}" height="${Math.round(sz * 1.15)}" data-species="human" data-seed="3" data-color="#c97a6a" data-talk="1" data-bare="1"></canvas>`;
+  const haasFig = sz => `<canvas class="face fig" width="${sz}" height="${Math.round(sz * 1.15)}" data-species="human" data-seed="3" data-who="haas" data-color="#c97a6a" data-talk="1" data-bare="1"></canvas>`;
   const mapRow = (s, sysId, label) => sysId != null ? `<div class="vc-map"><button class="btn" data-action="story-goto" data-id="${sysId}">${I('star')} ${label || T('ctxMap')}: ${esc(s.systems[sysId].name)}</button></div>` : '';
   // Antwortknöpfe am Ende einer Botschaft: jede Antwort mit ihren Folgen
   const replyBox = (head, opts) => `<div class="vm-reply"><div class="vm-reply-head">${I('send')} ${head}</div>${opts.map(o => `<button class="vm-ans" data-action="${o.action}" ${o.data}>
@@ -1675,7 +1675,7 @@
       : rt.length ? T('vbM_build') : T(Math.random() < 0.5 ? 'vbM_quiet' : 'vbM_quiet2');
     const me = s.factions[0];
     const kade = `<canvas class="face advisor" width="150" height="172" data-species="human" data-color="${me.color}" data-advisor="1" data-bare="1" data-talk="1"></canvas>`;
-    const mira = `<canvas class="face fig" width="150" height="172" data-species="human" data-seed="4" data-color="#6fa8dc" data-bare="1" data-talk="1"></canvas>`;
+    const mira = `<canvas class="face fig" width="150" height="172" data-species="human" data-seed="4" data-who="solen" data-color="#6fa8dc" data-bare="1" data-talk="1"></canvas>`;
     const col = (who, list, alert) => `<div class="vb-col ${alert ? 'alert' : ''}">${who}<ul class="tr-list">${list.length ? list.map(row).join('') : `<li class="tr-row none"><span class="tr-ico">${I('check')}</span><span class="grow sub">${T('vbNone')}</span><span></span></li>`}</ul></div>`;
     const clock = `${String(8 + (s.turn % 12)).padStart(2, '0')}:${String((s.turn * 17) % 60).padStart(2, '0')}`;
     return seqPromise(res => {
@@ -3577,7 +3577,7 @@
   // Schriftliche Story-Meldungen (fremde Funde, Aufträge, Gerüchte, Vorboten ...) kommen als Nachricht; eigene große Momente bleiben Fenster oder Videobotschaft.
   const MAIL_FROM = {
     varo: () => ({ face: figure('varo', 44), name: T('varoName'), role: T('mlRoleVaro') }),
-    intel: () => ({ face: `<canvas class="face fig" width="44" height="51" data-species="human" data-seed="3" data-color="#c97a6a"></canvas>`, name: T('mlIntelName'), role: T('mlIntelRole') }),
+    intel: () => ({ face: `<canvas class="face fig" width="44" height="51" data-species="human" data-seed="3" data-who="haas" data-color="#c97a6a"></canvas>`, name: T('mlIntelName'), role: T('mlIntelRole') }),
   };
   const strip = t => String(t || '').replace(/^(Kommandant|Commander), (\S)/, (_, a, c) => c.toUpperCase());
   function addMail(s, kind, ref, prio) {

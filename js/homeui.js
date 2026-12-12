@@ -48,8 +48,8 @@
       <div class="ht-helptext sub">${T('htHelp', { n: need })}</div><div class="ht-rows">${rows}</div></div>`;
   }
   // ---------- Rat der Hauptstadt: Mira Solen stellt die Aufträge vor und kommentiert sie ----------
-  const solenFig = sz => `<canvas class="face fig" width="${sz}" height="${Math.round(sz * 1.15)}" data-species="human" data-seed="4" data-color="#6fa8dc" data-talk="1" data-bare="1"></canvas>`;
-  const haasFig = sz => `<canvas class="face fig" width="${sz}" height="${Math.round(sz * 1.15)}" data-species="human" data-seed="3" data-color="#c97a6a" data-talk="1" data-bare="1"></canvas>`;
+  const solenFig = sz => `<canvas class="face fig" width="${sz}" height="${Math.round(sz * 1.15)}" data-species="human" data-seed="4" data-who="solen" data-color="#6fa8dc" data-talk="1" data-bare="1"></canvas>`;
+  const haasFig = sz => `<canvas class="face fig" width="${sz}" height="${Math.round(sz * 1.15)}" data-species="human" data-seed="3" data-who="haas" data-color="#c97a6a" data-talk="1" data-bare="1"></canvas>`;
   const cnFrame = (sub, extra) => UI().vframe(Object.assign({ bg: 'ev:vmbg', kind: 'council', person: solenFig(170), tag: `${I('goal')} ${T('cnName')} · ${T('cnTag')}`, sub, big: true }, extra || {}));
   // Heimatwelt im Seitenfeld öffnen und eine Karte kurz aufleuchten lassen
   function focusHome(sel) {
@@ -116,9 +116,9 @@
 
 
   // ---------- Erste Male: kurze Videobotschaft einer festen Person mit genau einer Wahl ----------
-  const FS_WHO = { trade: { seed: 5, col: '#f0c060', bg: 'trade', icon: 'credits' }, patent: { seed: 8, col: '#5fd3d3', bg: 'lab', icon: 'flask' },
-    wear: { seed: 10, col: '#9fb4c8', bg: 'bridge', icon: 'repair' }, contact: { seed: 13, col: '#b48ce0', bg: 'office', icon: 'diplomacy' } };
-  const fsFig = (k, sz) => `<canvas class="face fig" width="${sz}" height="${Math.round(sz * 1.15)}" data-species="human" data-seed="${FS_WHO[k].seed}" data-color="${FS_WHO[k].col}" data-talk="1" data-bare="1"></canvas>`;
+  const FS_WHO = { trade: { who: 'brandt', seed: 5, col: '#f0c060', bg: 'trade', icon: 'credits' }, patent: { who: 'meral', seed: 8, col: '#5fd3d3', bg: 'lab', icon: 'flask' },
+    wear: { who: 'jola', seed: 10, col: '#9fb4c8', bg: 'bridge', icon: 'repair' }, contact: { who: 'nadia', seed: 13, col: '#b48ce0', bg: 'office', icon: 'diplomacy' } };
+  const fsFig = (k, sz) => `<canvas class="face fig" width="${sz}" height="${Math.round(sz * 1.15)}" data-species="human" data-seed="${FS_WHO[k].seed}" data-who="${FS_WHO[k].who}" data-color="${FS_WHO[k].col}" data-talk="1" data-bare="1"></canvas>`;
   const invName = key => { const [kind, id] = key.split(':'); return T(({ building: 'b_', ship: 's_', project: 'pj_', tech: 'tc_' })[kind] + id); };
   function fsParams(s, p) {
     const f = s.factions[0], fl = p.fleet != null ? s.fleets.find(x => x.id === p.fleet) : null;

@@ -164,7 +164,7 @@
   const SPEEDS = [0.5, 1, 2, 4];
   const LAGE_S = 3.4; // Lagebericht ab 2×: 3,4 s (2×), 1,7 s (4× wird übersprungen); Maus darüber hält ihn
   const CMD_ICON = { attack: 'sword', focus: 'sensors', guard: 'shield' };
-  const haasFig = sz => `<canvas class="face fig" width="${sz}" height="${Math.round(sz * 1.15)}" data-species="human" data-seed="3" data-color="#c97a6a" data-talk="1" data-bare="1"></canvas>`;
+  const haasFig = sz => `<canvas class="face fig" width="${sz}" height="${Math.round(sz * 1.15)}" data-species="human" data-seed="3" data-who="haas" data-color="#c97a6a" data-talk="1" data-bare="1"></canvas>`;
   // Oberst Haas: ein Satz je Runde, je nach Lage und Verlauf (mehrere Fassungen, zufällig gewählt)
   function haasLine(chance, prev, round) {
     const d = chance - prev;
