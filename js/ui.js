@@ -82,6 +82,8 @@
       const r = e.getBoundingClientRect(); if (!r.height || r.left > 200) continue;
       bottom = Math.max(bottom, window.innerHeight - r.top + 10);
     }
+    // auf niedrigen Bildschirmen (Handy quer) nie über den oberen Rand hinaus schieben
+    bottom = Math.max(16, Math.min(bottom, window.innerHeight - d.offsetHeight - 64));
     d.style.bottom = Math.round(bottom) + 'px';
   }
   // Erfolge öffnen ihr Fenster nur noch auf Wunsch: Knopf in der Kurzmeldung bzw. im Lagezentrum

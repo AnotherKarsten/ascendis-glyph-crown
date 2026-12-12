@@ -2668,3 +2668,22 @@ details.tr-sec > summary::-webkit-details-marker { display: none; }
 #toast-hist .th-more svg.i { width: 14px; height: 14px; }
 .modal .summary + .etabs, .modal .summary { margin-bottom: 10px; }
 #toast-hist .th-row.seen { background: rgba(79,124,255,0.07); }
+
+/* Schmale Handys hochkant: Fenster ohne Querrollen. Post untereinander, Videobild mit Untertitel darunter, Fußzeilen brechen um */
+@media (max-width: 560px) {
+  .ml-wrap { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: min(620px, 72vh); }
+  .ml-list { max-height: 24vh; padding-right: 0; border-right: 0; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+  .vf-sub { position: static; display: block; }
+  .vf-sub .vm-text, .vf.vf-long .vf-sub .vm-text { border-radius: 0; border: 0; border-top: 1px solid rgba(255,255,255,0.08); max-height: none; font-size: 14px; line-height: 1.5; }
+  .vf-person { top: 18px; bottom: auto; left: 8px; }
+  .vf-person canvas.face { width: auto; height: calc((100vw - 90px) * 0.3); }
+  .vf-pip canvas.face { width: 64px; height: auto; }
+  .vf-tag { right: 84px; }
+  .arr-foot, .ns-foot { flex-wrap: wrap; }
+  .arr-foot > *, .ns-foot > * { min-width: 0; }
+  .ns-foot .sub { display: none; }
+  .res-status { flex-wrap: wrap; }
+  .res-status .grow { flex: 1 1 calc(100% - 60px); min-width: 0; }
+  .res-status .rs-right { flex: 1 1 auto; justify-items: start; }
+  .res-status .rs-right > span { white-space: normal; }
+}
