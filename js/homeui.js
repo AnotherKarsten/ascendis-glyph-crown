@@ -256,7 +256,8 @@
     { id: 'empire', btn: '#btn-empire', icon: 'fleet', when: (s, f) => !!f.launched },
     { id: 'overview', btn: '#btn-overview', icon: 'planets', when: (s, f) => s.planets.filter(p => p.owner === 0).length >= 2 },
     { id: 'chronicle', btn: '#btn-chronicle', icon: 'ruin', when: (s, f) => !!(s.story && (s.story.briefed || s.story.chapters.length)) },
-    { id: 'comm', btn: '#btn-messages', icon: 'mail', when: (s, f) => s.turn >= 2 },
+    // Post erst mit dem ersten Brief
+    { id: 'comm', btn: '#btn-messages', icon: 'mail', when: (s, f) => (s.mail || []).length > 0 },
     { id: 'ships', btn: '#btn-ships', icon: 'shipyard', when: (s, f) => s.planets.some(p => p.owner === 0 && ST.Game.bl(p, 'shipyard')) },
     { id: 'stats', btn: '#btn-stats', icon: 'stats', when: (s, f) => s.turn >= 10 },
   ];
@@ -269,9 +270,13 @@
     for (const m of MENUS) {
       if (!s.guide.menus[m.id] && m.when(s, f)) { s.guide.menus[m.id] = s.turn; if (s.turn > 1) s.guide.pend.push({ kind: 'menu', id: m.id }); }
       const b = document.querySelector(m.btn); if (!b) continue;
-      b.classList.toggle('guide-hidden', !menuOpen(s, m.id));
-      // Neu dazugekommen (nicht schon beim Start da): leuchtet, bis er zum ersten Mal angeklickt wird
-      b.classList.toggle('guide-new', guideOn() && s.guide.menus[m.id] > 1 && !(s.guide.seen && s.guide.seen[m.id]));
+      const open = menuOpen(s, m.id);
+      b.classList.toggle('guide-hidden', !open);
+      // Erstes Erscheinen merken; was nicht schon beim Start da war, hat einen goldenen Rahmen, bis er zum ersten Mal angeklickt wird.
+      // Das gilt auch mit abgeschalteter Einführung.
+      const shown = s.guide.shown = s.guide.shown || {};
+      if (open && shown[m.id] == null) shown[m.id] = s.turn;
+      b.classList.toggle('guide-new', open && shown[m.id] > 1 && !(s.guide.seen && s.guide.seen[m.id]));
     }
   }
   function markSeen(s, btn) {
@@ -337,6 +342,17 @@
       }
     }
   }
+  // Einen gerade erschienenen Menüpunkt sofort vorstellen (z. B. die Post mit dem ersten Brief); true, wenn ein Kärtchen kam
+  async function introMenu(s, id) {
+    applyMenus(s);
+    const i = s.guide.pend.findIndex(x => x.kind === 'menu' && x.id === id);
+    if (i < 0) return false;
+    s.guide.pend.splice(i, 1);
+    if (!guideOn()) return false;
+    const m = MENUS.find(q => q.id === id);
+    await introCard(m.icon, T('guideKicker'), T('gm_' + id), T('gmText_' + id), `<button class="btn primary" data-action="guide-open" data-id="${id}">${I(m.icon)} ${T('guideOpen')}</button>`, null, document.querySelector(m.btn));
+    return true;
+  }
   // Aus dem Kärtchen öffnen: erst fliegt ein Lichtpunkt nach oben zum Knopf, dann öffnet er sich.
   // Das Leuchten oben bleibt, bis der Spieler den Knopf selbst anklickt.
   async function openMenu(id, fromEl) {
@@ -344,7 +360,11 @@
     unpoint();
     await flyTo(fromEl, b);
     UI().closeModal();
-    if (b) { b.classList.add('guide-pop'); setTimeout(() => b.classList.remove('guide-pop'), 900); b.click(); }
+    if (!b) return;
+    b.classList.add('guide-pop'); setTimeout(() => b.classList.remove('guide-pop'), 900);
+    // Post: gleich den neuesten ungelesenen Brief aufschlagen
+    const s = S(), un = id === 'comm' && (s.mail || []).filter(x => !x.read);
+    if (un && un.length) UI().openComm(un[un.length - 1].id, true); else b.click();
   }
 
   // Bauliste: gesperrte Bauwerke stehen nur im Forschungsbaum; hier nur ein Hinweis, wie viele noch kommen
@@ -365,5 +385,5 @@
     return hidden ? `<${tag} class="b-more${kind === 'ship' ? ' b-more-grid' : ''}"><span class="b-more-ico">${I('lock')}</span><span class="grow sub">${T(kind === 'ship' ? 'bMoreShip' : kind === 'project' ? 'bMoreProj' : 'bMore', { n: hidden })}</span><button class="btn small fixed" data-action="open-research">${I('research')} ${T('btnResearch')}</button></${tag}>` : '';
   }
 
-  ST.HomeUI = { colonyNext, showFirsts, pickFirst, raidCard, showRaidWarn, showCouncil, focusHome, tasksCard, taskToasts, showWindow, chamberCard, showChamber, pickChamber, showIntro, showLiftoff, applyMenus, markSeen, showIntros, openMenu, buildFilter, lockedLine, guideOn, MENUS };
+  ST.HomeUI = { colonyNext, showFirsts, pickFirst, raidCard, showRaidWarn, showCouncil, focusHome, tasksCard, taskToasts, showWindow, chamberCard, showChamber, pickChamber, showIntro, showLiftoff, applyMenus, markSeen, showIntros, introMenu, openMenu, buildFilter, lockedLine, guideOn, MENUS };
 })();

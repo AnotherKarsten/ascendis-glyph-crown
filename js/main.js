@@ -225,6 +225,8 @@
     const msgStart = s.messages.length;
     Rn.R.intel = [];
     UI.reportHit = new Set();
+    // Was das Rundenende meldet, sammelt sich ab jetzt fürs Lagezentrum (links stehen nur Antworten auf eigene Klicks)
+    UI.notes = [];
     try {
       await ST.Turn.endTurn(s, {
         resolveBattle: (b, side) => { overlay.classList.remove('show'); return ST.CombatUI.resolve(s, b, side); },
@@ -249,7 +251,7 @@
       });
     } catch (e) {
       console.error(e);
-      UI.toast('Fehler: ' + e.message, 'bad');
+      UI.notes = null; UI.toast('Fehler: ' + e.message, 'bad');
     }
     overlay.classList.remove('show');
     ST.Audio.setMood(situationMood(s));
@@ -263,7 +265,7 @@
     const myMsgs = s.messages.slice(msgStart).filter(m => m.fid === 0);
     const modals0 = UI.modalCount || 0;
     // Ab hier sammeln sich die kurzen Meldungen für den Lagebericht am Ende der Folge
-    UI.notes = []; UI.momentShown = new Set();
+    UI.notes = UI.notes || []; UI.momentShown = new Set();
     try { await afterTurn(s, myMsgs, modals0); } finally { UI.notes = null; }
   }
   async function afterTurn(s, myMsgs, modals0) {
@@ -316,7 +318,7 @@
     const nearNew = near.filter(x => !(UI.labAnnounced && UI.labAnnounced.has(x.key)));
     if (nearNew.length) UI.toast(T('invNear', { list: nearNew.map(x => UI.unlockName(x)).join(', ') }), 'gold', 'flask');
     UI.labAnnounced = new Set();
-    for (const m of myMsgs) if (m.key === 'msgWonderBuilt') await UI.showWonder(m.planetId);
+    for (const m of myMsgs) if (m.key === 'msgWonderBuilt') UI.toast(UI.messageText(s, m), 'gold', 'wonder', UI.replayAct(() => UI.showWonder(m.planetId), 'wonder'));
     for (const m of myMsgs) if (m.ruin && m.planetId != null && m.key === 'msgDig3') await UI.showLore(m.planetId, 3);
     // Heimatwelt-Epoche: Kammer unter der Hauptstadt, neue Menüpunkte und Bauwerke
     if (ST.HomeUI) {
@@ -346,7 +348,6 @@
     const props = s.proposals.filter(p => p.to === 0);
     if (props.length || UI.wantDiplo) { await UI.seqGate(); UI.wantDiplo = false; UI.openDiplomacy(); }
     // Das Logbuch öffnet sich nur, wenn so eingestellt; sonst zeigt der Knopf oben die Zahl (der Lagebericht hat einen Knopf dorthin)
-    else if (UI.unreadCount(s) && ST.Save.getPref('logAuto', false)) { await UI.seqGate(); UI.msgAll = false; UI.openMessages(); }
   }
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   // Chronik der Ithraner: Missionen, neue Kapitel und die Wahl in der Reihenfolge, in der sie geschahen
@@ -364,7 +365,9 @@
     }
     // Schriftliches kommt als Post ins Kommunikationszentrum; Wichtiges öffnet sich gleich
     const mail = UI.mailFromMsgs(s, msgs), imp = mail.filter(x => x.prio > 1);
-    if (imp.length) await UI.mailBanner(imp);
+    // Erster Brief: erst die Post vorstellen (das Kärtchen schlägt den Brief auf)
+    if (mail.length && ST.HomeUI && await ST.HomeUI.introMenu(s, 'comm')) { /* vorgestellt */ }
+    else if (imp.length) await UI.mailBanner(imp);
     else if (mail.length) UI.toast(ST.T('mlToast', { n: mail.length }), 'good', 'mail');
     if (s.story.pendingChoice === 0) await UI.showChoice();
   }
@@ -380,7 +383,7 @@
     for (const sid of firstSys) {
       const here = list.filter(a => a.sysId === sid), special = UI.discoverySpecial(s, sid);
       s.discN = (s.discN || 0) + 1;
-      if (special || s.discN <= 3) await UI.showDiscovery(sid, here);
+      if (special) await UI.showDiscovery(sid, here);
       else UI.toast(T('trDiscovered', { sys: s.systems[sid].name, fleet: here[0].name || T('fleet') }), 'gold', 'star', UI.replayAct(() => UI.showDiscovery(sid, here), 'star'));
     }
     list = list.filter(a => !firstSys.includes(a.sysId));
@@ -427,7 +430,7 @@
     UI.refresh(); paintShipIcons(document);
     // Ehrungen sind Erfolge: Zeile mit Knopf zur Ordensverleihung statt eigenem Fenster
     if (ranks.length) { const r = Math.max(...ranks); UI.toast(T('trRank', { rank: T('rank_' + r) }), 'gold', 'rank', UI.replayAct(() => UI.showHonors(r, ms), 'rank')); }
-    else if (ms.length) UI.toast(ms.length === 1 ? T('trMilestone', { name: T('ms_' + ms[0].id) }) : T('trMilestones', { n: ms.length }), 'gold', 'goal', UI.replayAct(() => UI.showHonors(null, ms), 'goal'));
+    else if (ms.length) UI.toast(ms.length === 1 ? T('trMilestone', { name: T('ms_' + ms[0].id), rw: UI.rewardWords(ms[0].reward) }) : T('trMilestones', { list: ms.map(m => T('ms_' + m.id) + ' (' + UI.rewardWords(m.reward) + ')').join(', ') }), 'gold', 'goal', UI.replayAct(() => UI.showHonors(null, ms), 'goal'));
     for (const e of evs.filter(e => e.type === 'patmedal')) UI.toast(T('trPatMedal'), 'gold', 'patent', UI.replayAct(() => UI.showPatentMedal(e.tier), 'patent'));
   }
   // Besondere Momente aus den neuen Nachrichten: Erstkontakt, Krieg, Verlust, Untergang eines Volkes, Terraforming
@@ -450,13 +453,13 @@
     if (lost.length) add('lost', { kind: 'lost', planetId: lost[0].planetId, other: s.planets[lost[0].planetId].owner, defected: lost[0].key === 'msgPlanetDefected', more: [...new Set(lost.slice(1).map(m => m.planetId))].filter(id => id !== lost[0].planetId) });
     for (const m of msgs) if (m.key === 'msgBombarded' && m.planetId != null && s.planets[m.planetId].owner === 0) add('b' + m.planetId, { kind: 'bombarded', planetId: m.planetId, other: m.other, lost: m.lost, hit: m.hit, dmg: m.dmg });
     // Piratenüberfall verloren: Plünderung und Schäden in einem Bild
-    for (const m of msgs) if (m.key === 'msgRaidLost' && m.planetId != null && s.planets[m.planetId].owner === 0) {
+    for (const m of msgs) if (m.key === 'msgRaidLost' && m.planetId != null && s.planets[m.planetId].owner === 0 && !(UI.reportHit && UI.reportHit.has(s.planets[m.planetId].name))) {
       const d = msgs.find(x => (x.key === 'msgDamaged' || x.key === 'msgDamagedPop') && x.planetId === m.planetId);
       add('d' + m.planetId, { kind: 'damaged', planetId: m.planetId, other: d ? d.other : null, dmg: d ? d.dmg : null, lost: d ? d.lost : 0, raid: m.params });
     }
     for (const m of msgs) if ((m.key === 'msgDamaged' || m.key === 'msgDamagedPop') && m.planetId != null && s.planets[m.planetId].owner === 0 && !msgs.some(x => (x.key === 'msgBombarded' || x.key === 'msgRaidLost') && x.planetId === m.planetId) && !(UI.reportHit && UI.reportHit.has(s.planets[m.planetId].name))) add('d' + m.planetId, { kind: 'damaged', planetId: m.planetId, other: m.other, dmg: m.dmg, lost: m.lost });
     for (const m of msgs) if (m.key === 'msgInvadeRepelled' && m.planetId != null && s.planets[m.planetId].owner === 0) add('r' + m.planetId, { kind: 'repelled', planetId: m.planetId, other: m.other, att: m.att, def: m.def, dmg: m.dmg });
-    for (const m of msgs) if (m.key === 'msgEliminated' && m.other != null && s.factions[0].contacts.includes(m.other)) add('e' + m.other, { kind: 'eliminated', other: m.other });
+    for (const m of msgs) if (m.key === 'msgEliminated' && m.other != null && s.factions[0].contacts.includes(m.other)) { const x = { kind: 'eliminated', other: m.other }; UI.toast(UI.messageText(s, m), '', 'sword', UI.replayAct(() => UI.showMoment(x), 'sword')); }
     // Planet ausgebaut: Städte wachsen, höhere Gebäudestufen frei
     for (const m of msgs) if (m.key === 'msgTierUp' && m.planetId != null && s.planets[m.planetId].owner === 0) add('t' + m.planetId, { kind: 'tierup', planetId: m.planetId, level: m.tierUp });
     // Werft ausgebaut (Stufe 2 oder 3): neue Halle, neue Schiffsklassen
@@ -527,7 +530,37 @@
     const a = el.dataset.action, s = M.state;
     const id = el.dataset.id != null ? +el.dataset.id : null;
     switch (a) {
-      case 'replay': { const f = UI.replay.get(id); if (!f) return; if (el.closest('#modal-root')) UI.closeModal(); f(); return; }
+      case 'replay': {
+        // Aus dem Lagezentrum: das gezeigte Fenster legt sich darüber, danach geht es zurück ins Lagezentrum
+        const f = UI.replay.get(id); if (!f) return;
+        const inReport = !!el.closest('.vb-modal');
+        let keep = null, html = null;
+        if (inReport) { el.classList.add('seen'); keep = UI.modalCleanup; UI.modalCleanup = null; html = $('#modal-root .modal').innerHTML; }
+        else if (el.closest('#modal-root')) UI.closeModal();
+        const acting = UI.acting; UI.acting = true; let p; try { p = f(); } finally { UI.acting = acting; }
+        if (inReport) Promise.resolve(p).then(() => setTimeout(() => {
+          if ($('#modal-root').classList.contains('open')) { keep && keep(); return; }
+          UI.openModal(html, 'vb-modal'); UI.modalCleanup = keep;
+        }, 0));
+        return;
+      }
+      case 'msg-older': UI.toggleToastHist(false); UI.openMessages(); return;
+      case 'msg-open': {
+        // Die Meldungen bleiben offen: Details legen sich darüber, danach geht es zurück
+        const m = s.messages.find(x => x.seq === id); if (!m) return;
+        const inList = !!el.closest('#modal-root');
+        el.classList.add('seen');
+        const f = UI.msgDetail(s, m);
+        if (f) {
+          const acting = UI.acting; UI.acting = true; let p; try { p = f(); } finally { UI.acting = acting; }
+          if (inList) Promise.resolve(p).then(() => setTimeout(() => { if (!$('#modal-root').classList.contains('open')) UI.openMessages(); }, 0));
+          return;
+        }
+        const b = document.createElement('button');
+        if (m.planetId != null) { b.dataset.action = 'select-planet'; b.dataset.id = m.planetId; } else if (m.sysId != null) { b.dataset.action = 'goto-sys'; b.dataset.id = m.sysId; } else return;
+        if (inList) UI.peekModal(); else UI.closeModal();
+        handleAction(b); return;
+      }
       case 'toast-close': UI.dismissToast(el.closest('.toast')); return;
       case 'toast-hist': UI.toggleToastHist(); return;
       case 'close-modal': if (el.classList.contains('modal-backdrop') && $('#modal-root .modal.locked')) return; UI.closeTop(); return;
@@ -594,7 +627,6 @@
       case 'trl-skip': UI.trlSkip && UI.trlSkip(); return;
       case 'act-trailer': UI.showActTrailer(+id); return;
       case 'comm-post': UI.openComm(); return;
-      case 'comm-log': UI.msgAll = false; UI.openMessages(); return;
       case 'mail-banner-open': UI.bannerOpen = id; UI.closeModal(); return;
       case 'urgent-go': UI.urgentPick && UI.urgentPick('go'); return;
       case 'urgent-read': UI.urgentPick && UI.urgentPick('read'); return;
@@ -786,11 +818,19 @@
       case 'alloc-reset': { const pl = s.planets[id]; pl.alloc = G.defaultAlloc(s, pl); ST.Audio.sfx('click'); UI.refresh(); paintShipIcons($('#side')); return; }
       case 'tech-node': UI.treeFocus = true; if (el.dataset.view) UI.researchView = el.dataset.view; UI.openResearch(el.dataset.b, +el.dataset.n); return;
       case 'arrivals-pref': ST.Save.setPref('arrivals', el.checked); return;
-      case 'tr-log': UI.closeModal(); UI.msgAll = false; UI.openMessages(); return;
+      case 'tr-log': {
+        // Logbuch aus dem Lagezentrum: legt sich darüber, ✕ oder Esc führen zurück ins Lagezentrum
+        const keep = UI.modalCleanup, html = $('#modal-root .modal').innerHTML; UI.modalCleanup = null;
+        UI.reportKeep = keep; UI.modalStack.length = 0; UI.modalStack.push({ name: 'reopenReport', args: [html] });
+        UI.msgAll = false; UI.openMessages();
+        // Wer das Logbuch anders verlässt (etwa zur Karte), lässt die Meldungsfolge trotzdem weiterlaufen
+        const t = setInterval(() => { if ($('#modal-root .vb-modal')) { clearInterval(t); return; } if (!$('#modal-root').classList.contains('open')) { clearInterval(t); UI.reportKeep = null; keep && keep(); } }, 500);
+        return;
+      }
       case 'stance-set': { const fl = s.fleets.find(f => f.id === id); if (fl) { fl.stance = el.dataset.v; ST.Audio.sfx('click'); UI.renderSide(); paintShipIcons($('#side')); } return; }
       case 'launch-fleet': UI.closeModal(); UI.view = { type: 'fleet', id }; Rn.R.sel = { type: 'fleet', id }; UI.refresh(); paintShipIcons(document); return;
       case 'yard-ships': UI.closeModal(); UI.view = { type: 'planet', id }; UI.planetTab = 'ships'; Rn.R.sel = { type: 'planet', id }; UI.refresh(); paintShipIcons(document); return;
-      case 'colony-go': UI.closeModal(); UI.view = { type: 'planet', id }; UI.planetTab = 'build'; Rn.R.sel = { type: 'planet', id }; UI.refresh(); paintShipIcons(document); return;
+      case 'colony-go': if (el.closest('.vb-modal')) UI.peekModal(); else UI.closeModal(); UI.view = { type: 'planet', id }; UI.planetTab = 'build'; Rn.R.sel = { type: 'planet', id }; UI.refresh(); paintShipIcons(document); return;
       case 'research-view': UI.researchView = el.dataset.v; ST.Save.setPref('researchView', el.dataset.v); ST.Audio.sfx('click'); UI.openResearch(UI.researchSel, UI.researchN); return;
       case 'lab-slots-info': { UI.labSlotInfo = !UI.labSlotInfo; ST.Audio.sfx('click'); if (document.querySelector('#modal-root .research-modal')) { UI.researchUnlockKeep = true; UI.openResearch(UI.researchSel, UI.researchN); } else UI.refreshLab && UI.refreshLab(); return; }
       case 'inv-front': { const f0 = s.factions[0]; if (G.invToFront(s, f0, el.dataset.key)) { ST.Audio.sfx('click'); const [kind, id] = el.dataset.key.split(':'); UI.toast(T('invFrontDone', { item: UI.unlockName({ kind, id }) }), 'gold', 'flask'); } if (document.querySelector('#modal-root .research-modal')) { UI.researchUnlockKeep = true; UI.openResearch(UI.researchSel, UI.researchN); } UI.renderTopbar(); return; }
@@ -817,10 +857,9 @@
       case 'open-diplomacy': UI.openDiplomacy(); return;
       case 'news-go': { const sy = s.systems[id]; if (!sy) return; Rn.centerOn(sy.x, sy.y); UI.view = { type: 'system', id }; Rn.R.sel = { type: 'system', id }; UI.renderSide(); paintShipIcons($('#side')); ST.Audio.sfx('select'); return; }
       case 'news-close': { const b = $('#news-ticker'); if (b) b.classList.add('off'); return; }
-      case 'moment-system': { UI.closeModal(); const sy = s.systems[id]; Rn.centerOn(sy.x, sy.y); UI.view = { type: 'system', id }; Rn.R.sel = { type: 'system', id }; UI.renderSide(); paintShipIcons($('#side')); return; }
+      case 'moment-system': { if (el.closest('.vb-modal')) UI.peekModal(); else UI.closeModal(); const sy = s.systems[id]; Rn.centerOn(sy.x, sy.y); UI.view = { type: 'system', id }; Rn.R.sel = { type: 'system', id }; UI.renderSide(); paintShipIcons($('#side')); return; }
       case 'moment-diplo': UI.wantDiplo = true; UI.closeModal(); return;
       case 'show-report': { const rep = s.reports.find(r => r.id === id); if (rep) ST.CombatUI.showReport(s, rep).then(() => UI.openMessages()); return; }
-      case 'msg-all': UI.msgAll = !UI.msgAll; UI.openMessages(); return;
       case 'stat': UI.openStats(el.dataset.m); return;
       case 'save-slot': ST.Save.saveSlot(s, +el.dataset.slot, s.factions[0].name); UI.toast(T('saved'), 'good'); UI.openMenu(); return;
       case 'load-slot': {
@@ -1210,7 +1249,7 @@
     Rn.init($('#map'));
     setupMapInput();
     document.addEventListener('click', e => {
-      if (!e.target.closest('#toast-dock') && $('#toast-hist') && !$('#toast-hist').hidden) UI.toggleToastHist(false);
+      if (!e.target.closest('#toast-dock') && !e.target.closest('#modal-root') && $('#toast-hist') && !$('#toast-hist').hidden) UI.toggleToastHist(false);
       const el = e.target.closest('[data-action]');
       if (!el || el.tagName === 'INPUT' || el.tagName === 'SELECT') return;
       if (el.tagName === 'BUTTON' && !['build', 'build-ship', 'select-planet', 'select-fleet', 'select-system'].includes(el.dataset.action)) ST.Audio.sfx('click');
@@ -1221,7 +1260,7 @@
       if (el.dataset.action === 'seq-continue') { UI.seqRelease(); return; }
       if (el.id === 'btn-research') { UI.openResearch(); return; }
       if (el.id === 'btn-diplomacy') { UI.openDiplomacy(); return; }
-      if (el.id === 'btn-messages') { if (UI.mailUnread(UI.state)) UI.openComm(); else { UI.msgAll = false; UI.openMessages(); } return; }
+      if (el.id === 'btn-messages') { UI.openComm(); return; }
       if (el.id === 'btn-stats') { UI.openStats(); return; }
       if (el.id === 'btn-ships') { UI.openShipRegister(); return; }
       if (el.id === 'btn-chronicle') { UI.openChronicle(); return; }

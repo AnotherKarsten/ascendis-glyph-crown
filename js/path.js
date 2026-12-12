@@ -27,7 +27,7 @@
     { id: 'observatory', icon: 'sensors', p: (s, f) => [H().hasObservatory(s, f) ? 1 : 0, 1], reward: { crystal: 20 }, go: 'radar' },
     { id: 'window', icon: 'sensors', p: (s, f) => [H().windowOpen(f) ? 1 : 0, 1], reward: { credits: 50 }, go: 'sensors' },
     { id: 'port', icon: 'planets', p: (s, f) => [s.planets.some(p => p.owner === f.id && G.bl(p, 'spaceport') > 0) ? 1 : 0, 1], reward: { ore: 30 }, go: 'spaceport' },
-    { id: 'colonyShip', icon: 'planets', p: (s, f) => [H().launched(f) || hasColonyShip(s, f) || owned(s, f) > 1 ? 1 : 0, 1], reward: { ore: 30, crystal: 15 }, go: 'yard' },
+    { id: 'colonyShip', icon: 'planets', p: (s, f) => [H().launched(f) || hasColonyShip(s, f) || owned(s, f) > 1 ? 1 : 0, 1], reward: { ore: 30, crystal: 15 }, go: 'colonyShip' },
     { id: 'colony', icon: 'planets', p: (s, f) => [Math.min(2, owned(s, f)), 2], reward: { credits: 80 }, go: 'colony' },
     { id: 'contact', icon: 'diplomacy', p: (s, f) => [Math.min(1, f.contacts.length), 1], reward: { credits: 50 }, go: 'scout' },
   ];
@@ -65,13 +65,16 @@
     if (id === 'observatory' && !H().hasObservatory(state, f)) { const r = D.BUILDINGS.radar.req || {}; for (const b in r) if (lv(b) < r[b]) return { b, n: r[b] }; }
     if (id === 'window' && !H().windowOpen(f) && lv('sensors') < H().winSensors(f)) return { b: 'sensors', n: H().winSensors(f) };
     if ((id === 'port' || id === 'colonyShip') && lv('planetary') < H().RULE.colonyLevel) return { b: 'planetary', n: H().RULE.colonyLevel };
+    // Stufe erreicht, aber das Labor entwickelt das Schiff oder Gebäude noch
+    if (id === 'colonyShip' && !G.invented(f, 'ship', 'colony') && G.reqMet(f, D.SHIPS.colony.req)) return { inv: 'ship', id: 'colony' };
+    if (id === 'observatory' && !H().hasObservatory(state, f) && !G.invented(f, 'building', 'radar') && G.reqMet(f, D.BUILDINGS.radar.req)) return { inv: 'building', id: 'radar' };
     return null;
   }
   // Forscht man an der nötigen Stufe vorbei? Gezählt werden Stufen in anderen Zweigen, seit das Ziel auf diese Forschung wartet.
   const LAG = 3;
   function lagTrack(state, f) {
     const c = current(state, f), nd = c && c.ready ? need(state, f, c.st.id) : null, pa = ensure(f);
-    if (!nd) { pa.lag = null; return; }
+    if (!nd || nd.inv) { pa.lag = null; return; }
     const key = nd.b + nd.n;
     if (!pa.lag || pa.lag.key !== key) pa.lag = { key, b: nd.b, n: nd.n, base: tech(f) - G.lvl(f, nd.b), step: c.st.id };
   }

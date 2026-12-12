@@ -28,7 +28,7 @@
     { id: 'goals', go: 'goals', when: s => (s.factions[0].rank || 0) >= 1 },
     { id: 'news', when: () => ST.UI.newsShowTurn != null },
     { id: 'hidden', when: s => s.settings.hidden && s.factions[0].research.levels.sensors >= 3 },
-    { id: 'comm', go: 'comm', when: s => !guideOn() && s.turn >= 2 },
+    { id: 'comm', go: 'comm', when: s => !guideOn() && (s.mail || []).length > 0 },
     { id: 'empireHint', go: 'empire', when: s => !guideOn() && ST.Home && ST.Home.windowOpen(s.factions[0]) },
     { id: 'rivals', go: 'rivals', when: s => !guideOn() && s.factions[0].contacts.length > 0 },
     { id: 'chronicle', go: 'chronicle', when: s => !guideOn() && s.story && s.story.briefed != null },
@@ -69,7 +69,10 @@
     scout: () => { ST.UI.closeModal(); selectFleet('scout'); return '[data-action=dest-mode]'; },
     chamber: () => { ST.UI.planetTab = 'overview'; openHome(); return '.chamber-card'; },
     tasks: () => { ST.UI.planetTab = 'overview'; openHome(); return '.tasks-card'; },
-    yard: () => { ST.UI.planetTab = 'ships'; openHome(); return '[data-action=build-ship]'; },
+    yard: () => { ST.UI.planetTab = 'ships'; openHome(); return '.ship-card:has([data-action=build-ship]:not([data-c=scout]):not([data-c=colony]):not([data-c=freighter]))'; },
+    colonyShip: () => { ST.UI.planetTab = 'ships'; openHome(); return '.ship-card:has([data-c=colony])'; },
+    // Wartet ein Pfadziel auf eine Forschungsstufe, zeigt „Zeigen“ zuerst diese Forschung statt eines gesperrten Knopfs
+    need: () => { const s = state(), f = s.factions[0], c = ST.Path.current(s, f), nd = c && ST.Path.need(s, f, c.st.id); ST.UI.openResearch(); return nd && nd.inv ? `.lab-row:has([data-uid=${nd.id}])` : nd ? `[data-action=set-research][data-b=${nd.b}]` : '.res-list, .tree'; },
     battery: () => { ST.UI.planetTab = 'build'; openHome(); return '[data-action=build][data-b=battery]'; },
     radar: () => { ST.UI.planetTab = 'build'; openHome(); return '[data-action=build][data-b=radar]'; },
     spaceport: () => { ST.UI.planetTab = 'build'; openHome(); return '[data-action=build][data-b=spaceport]'; },
@@ -83,9 +86,11 @@
     rivals: () => '#btn-diplomacy',
     chronicle: () => '#btn-chronicle',
   };
+  // Pfadziel: fehlt noch Forschung, führt „Zeigen“ dorthin
+  function pathKey(st) { const s = state(), f = s && s.factions[0]; return f && ST.Path.need(s, f, st.id) ? 'need' : st.go; }
   function go(key) {
     const fn = GO[key]; if (!fn) return;
-    if (key !== 'research' && key !== 'sensors' && key !== 'lag') ST.UI.closeModal();
+    if (key !== 'research' && key !== 'sensors' && key !== 'lag' && key !== 'need') ST.UI.closeModal();
     const sel = fn();
     // Die Oberfläche baut sich nach dem Wechsel neu auf: kurz warten, dann zeigen (ein zweiter Versuch, falls das Element noch fehlt)
     setTimeout(() => { if (!flash(sel)) setTimeout(() => flash(sel), 400); }, 120);
@@ -149,7 +154,7 @@
     if (t.active) return;
     setTimeout(update, 1200);
   }
-  function hintGo(id) { if (id.startsWith('lag_')) return 'lag'; if (id.startsWith('p_')) { const st = ST.Path.STEPS.find(x => 'p_' + x.id === id); return st && st.go; } const h = HINTS.find(x => x.id === id); return h && h.go; }
+  function hintGo(id) { if (id.startsWith('lag_')) return 'lag'; if (id.startsWith('p_')) { const st = ST.Path.STEPS.find(x => 'p_' + x.id === id); return st && pathKey(st); } const h = HINTS.find(x => x.id === id); return h && h.go; }
   function showHint(s) {
     const id = s.tutorial.q[0]; if (!id) return false;
     if (TU.el && TU.el.dataset.hint === id) return true;
@@ -194,17 +199,18 @@
     const show = c && !(s.tutorial && s.tutorial.active) && !TU.el && !s.over;
     if (!show) { if (TU.pathEl) { TU.pathEl.remove(); TU.pathEl = null; } return; }
     if (!TU.pathEl) { TU.pathEl = document.createElement('div'); TU.pathEl.id = 'path-box'; document.getElementById('main').appendChild(TU.pathEl); }
-    const key = [c.idx, c.cur, c.goal, c.ready].join('|');
+    const key = [c.idx, c.cur, c.goal, c.ready, JSON.stringify(ST.Path.need(s, f, c.st.id))].join('|');
     if (TU.pathEl.dataset.key === key) return;
     const fresh = TU.pathEl.dataset.idx != null && +TU.pathEl.dataset.idx !== c.idx;
     TU.pathEl.dataset.key = key; TU.pathEl.dataset.idx = c.idx;
-    const txt = c.ready ? T('psT_' + c.st.id) : T('pathWait');
+    const nd = c.ready && ST.Path.need(s, f, c.st.id), ndTxt = nd ? (nd.inv ? T('pathInLab') : `${T('t_' + nd.b)} ${nd.n}`) : '';
+    const txt = c.ready ? T('psT_' + c.st.id) + (nd ? ' ' + (nd.inv ? T('pathInvTip', { item: ST.UI.unlockName({ kind: nd.inv, id: nd.id }) }) : T('pathNeedTip', { need: ndTxt })) : '') : T('pathWait');
     TU.pathEl.innerHTML = `<div class="pb-ico">${ST.icon(c.st.icon)}</div>
-      <div class="pb-body"><div class="pb-kick">${T('pathKicker')} <span>${c.idx + 1}/${c.n}</span></div>
+      <div class="pb-body"><div class="pb-kick">${T('pathKicker')} <span>${c.idx + 1}/${c.n}</span>${nd ? `<em class="pb-need">${ST.icon(nd && nd.inv ? 'flask' : 'lock')} ${ndTxt}</em>` : ''}</div>
         <b class="pb-name" data-tip="${txt}">${T('ps_' + c.st.id)}</b>
         <div class="pb-meta"><span class="pb-bar"><i style="width:${Math.round(100 * c.cur / c.goal)}%"></i></span><span class="pb-num">${c.cur}/${c.goal}</span>${rewardChips(c.st.reward)}</div></div>
       <div class="pb-btns"><button class="btn small" data-path="go" ${c.ready ? '' : 'disabled'}>${ST.icon('next')} ${T('pathGo')}</button><button class="btn small icon" data-path="help">${ST.icon('help')}</button></div>`;
-    TU.pathEl.querySelector('[data-path=go]').onclick = e => { e.stopPropagation(); go(c.st.go); };
+    TU.pathEl.querySelector('[data-path=go]').onclick = e => { e.stopPropagation(); go(pathKey(c.st)); };
     TU.pathEl.querySelector('[data-path=help]').onclick = e => {
       e.stopPropagation();
       const t = s.tutorial || (s.tutorial = { active: false, step: STEPS.length, seen: {}, q: [] });

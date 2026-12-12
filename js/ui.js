@@ -40,40 +40,45 @@
   // Kurzmeldungen stehen gestapelt links über dem Pfad-Kasten, alle gleich breit. Sie bleiben je nach Länge 7 bis 12 Sekunden,
   // unter der Maus halten sie an. Was verschwunden ist, steht im Verlauf hinter der Glocke.
   const TOAST_MAX = 4, LOG_MAX = 40;
-  UI.toastLog = []; UI.toastUnread = 0;
-  function logToast(text, kind, icon, unread) {
-    if (text === T('setDestHint')) return;
-    const turn = UI.state ? UI.state.turn : 0;
-    if (UI.toastLog.some(x => x.text === text && x.turn === turn)) return;
-    UI.toastLog.unshift({ text, kind: kind || '', icon, turn: UI.state ? UI.state.turn : 0 });
-    UI.toastLog.length = Math.min(UI.toastLog.length, LOG_MAX);
-    if (unread) UI.toastUnread++;
-    paintBell();
-  }
   function paintBell() {
-    const b = $('#toast-bell'); if (!b) return;
-    b.hidden = !UI.toastLog.length;
-    b.querySelector('b').textContent = UI.toastUnread > 9 ? '9+' : UI.toastUnread || '';
-    b.classList.toggle('unread', UI.toastUnread > 0);
+    const b = $('#toast-bell'); if (!b || !UI.state) return;
+    const n = bellUnread(UI.state);
+    b.hidden = false;
+    b.querySelector('b').textContent = n > 9 ? '9+' : n || '';
+    b.classList.toggle('unread', n > 0);
     if (!$('#toast-hist').hidden) renderToastHist();
   }
+  // Die Glocke ist das Meldungsarchiv: neueste zuerst, ein Klick öffnet das Detail, unten geht es zu älteren Meldungen
+  const bellMsgs = s => s.messages.filter(m => m.fid === 0);
+  function bellUnread(s) { const r = s.msgReadSeq || 0; return s.messages.filter(m => m.fid === 0 && !m.intel && (m.seq || 0) > r).length; }
   function renderToastHist() {
-    const h = $('#toast-hist');
+    const s = UI.state, h = $('#toast-hist'), r = s.msgReadSeq || 0;
+    const list = bellMsgs(s).slice(-30).reverse();
     h.innerHTML = `<div class="th-head">${I('bell')}<b>${T('toastHist')}</b><button class="t-x" data-action="toast-hist" ${tip(T('close'))}>${I('close')}</button></div>
-      <ul>${UI.toastLog.map(n => `<li class="th-row ${n.kind}"><span class="t-ico">${I(n.icon || 'event')}</span><span class="t-txt">${esc(n.text)}</span><small>${T('turn')} ${n.turn}</small></li>`).join('')}</ul>`;
+      <ul>${list.map(m => `<li class="th-row ${(m.seq || 0) > r ? 'new' : ''}" data-action="msg-open" data-id="${m.seq}"><span class="t-ico">${I(MSG_ICON[m.key] || (m.intel ? 'sensors' : 'info'))}</span><span class="t-txt">${esc(messageText(s, m))}</span><small>${T('turn')} ${m.turn}</small></li>`).join('') || `<li class="th-row"><span></span><span class="t-txt">${T('bellEmpty')}</span><small></small></li>`}</ul>
+      <button class="th-more" data-action="msg-older">${T('bellOlder')} ${I('next')}</button>`;
+  }
+  // Was ein Klick auf eine Meldung zeigt: Kampfbericht, Forschungsstufe, Erfindung, Weltwunder, sonst Planet oder System
+  function msgDetail(s, m) {
+    const p = m.params || {};
+    if (m.reportId) { const rep = s.reports.find(r => r.id === m.reportId); if (rep) return () => ST.CombatUI.showReport(s, rep); }
+    if (m.key === 'msgResearchDone' && p.branch) return () => showUnlock(p.branch, p.level);
+    if (m.key === 'msgInvented' && p.item) return () => showInventions([[p.kind, p.item, m.patent, m.holder]]);
+    if (m.key === 'msgWonderBuilt' && m.planetId != null) return () => showWonder(m.planetId);
+    return null;
   }
   function toggleToastHist(force) {
     const h = $('#toast-hist'); if (!h) return;
     const show = force != null ? force : h.hidden;
     h.hidden = !show;
-    if (show) { UI.toastUnread = 0; renderToastHist(); paintBell(); placeDock(); }
+    if (show) { renderToastHist(); UI.state.msgReadSeq = UI.state.msgSeq || 0; paintBell(); renderTopbar(); placeDock(); }
   }
   // Der Stapel weicht nach oben aus, wenn Pfad-Kasten oder Einführung unten links stehen
   function placeDock() {
     const d = $('#toast-dock'); if (!d) return;
     let bottom = 16;
     for (const sel of ['#path-box', '#tutorial']) {
-      const e = $(sel); if (!e || !e.offsetParent) continue;
+      const e = $(sel); if (!e || !e.getClientRects().length || getComputedStyle(e).display === 'none' || getComputedStyle(e).visibility === 'hidden') continue;
       const r = e.getBoundingClientRect(); if (!r.height || r.left > 200) continue;
       bottom = Math.max(bottom, window.innerHeight - r.top + 10);
     }
@@ -88,10 +93,9 @@
     setTimeout(() => el.remove(), 450);
   }
   function toast(text, kind, icon, act) {
-    if (UI.notes && !UI.acting) { if (!UI.notes.some(n => n.text === text)) { UI.notes.push({ text, kind: kind || '', icon, act }); logToast(text, kind, icon, false); } return; }
+    if (UI.notes && !UI.acting) { if (!UI.notes.some(n => n.text === text)) UI.notes.push({ text, kind: kind || '', icon, act }); return; }
     const box = $('#toasts'); if (!box) return;
     if ([...box.children].some(x => !x.dataset.gone && x.dataset.text === text)) return;
-    logToast(text, kind, icon, true);
     const el = document.createElement('div');
     el.className = 'toast ' + (kind || '');
     el.dataset.text = text;
@@ -139,9 +143,10 @@
     const unread = unreadCount(s);
 
     const mu = mailUnread(s), mImp = (s.mail || []).some(m => !m.read && m.prio > 1);
-    const allN = unread + mu, bm = $('#btn-messages');
-    bm.dataset.count = allN ? (allN > 99 ? '99+' : allN) : ''; bm.classList.toggle('pulse', mu > 0); bm.classList.toggle('imp', mImp);
+    const bm = $('#btn-messages');
+    bm.dataset.count = mu ? (mu > 99 ? '99+' : mu) : ''; bm.classList.toggle('pulse', mu > 0); bm.classList.toggle('imp', mImp);
     bm.dataset.tip = T('tipComm', { m: mu, l: unread });
+    paintBell();
     const props = s.proposals.filter(p => p.to === 0).length;
     $('#btn-diplomacy').dataset.count = props || '';
     // Offene Chronik-Punkte: Mission, Aufträge, Gerüchte
@@ -596,7 +601,7 @@
       if (k === 'relic') item = T('rel_' + x); if (k === 'set') item = T('relSet_' + x); if (k === 'ship') item = T('s_' + x);
       return `<li class="${k === 'lost' ? 'bad' : 'good'}">${T('gain_' + k, { n: fmt(n), item })}</li>`;
     }).join('');
-    return `<div class="story-gain"><b>${T('gainTitle')}</b><ul class="ev-fx">${li}</ul></div>`;
+    return `<div class="story-gain"><b>${T(gain.every(g => g[0] === 'lost') ? 'gainTitleLoss' : 'gainTitle')}</b><ul class="ev-fx">${li}</ul></div>`;
   }
   function relicLine(s, gain) {
     const r = (gain || []).find(g => g[0] === 'relic'); if (!r) return '';
@@ -621,7 +626,7 @@
   // Bild einer Videobotschaft: animierter Hintergrund, Sprecher davor (oder als kleines Bild im Bild), Untertitel
   // o: { bg: 'ev:<szene>', kind, from, color, attrs, person, pip, tag, sub (Text zum Abtippen), cap (fester Bildtext), big }
   function vframe(o) {
-    return `<div class="vf ${o.pip ? 'has-pip' : ''} ${o.big ? 'big' : ''} ${o.person ? 'has-person' : ''}"><canvas class="scene fit ev-scene vf-bg" width="680" height="${o.big ? 250 : 230}" data-scene="${o.bg}" data-kind="${o.kind == null ? '' : o.kind}" data-from="${o.from == null ? '' : o.from}" data-color="${o.color || UI.state.factions[0].color}" ${o.attrs || ''}></canvas>
+    return `<div class="vf ${o.pip ? 'has-pip' : ''} ${o.big ? 'big' : ''} ${o.person ? 'has-person' : ''} ${o.sub && String(o.sub).replace(/<[^>]+>/g, '').length > 430 ? 'vf-long' : ''}"><canvas class="scene fit ev-scene vf-bg" width="680" height="${o.big ? 250 : 230}" data-scene="${o.bg}" data-kind="${o.kind == null ? '' : o.kind}" data-from="${o.from == null ? '' : o.from}" data-color="${o.color || UI.state.factions[0].color}" ${o.attrs || ''}></canvas>
       ${o.person ? `<div class="vf-person">${o.person}</div>` : ''}${o.pip ? `<div class="vf-pip">${o.pip}<i class="vm-scan"></i></div>` : ''}
       <i class="vm-scan"></i><i class="vm-rec">● REC</i><span class="vf-sig"><i></i><i></i><i></i><i></i></span>${o.tag ? `<span class="vf-tag">${o.tag}</span>` : ''}
       ${o.sub != null ? `<div class="vf-sub"><p class="vm-text" data-type="${esc(o.sub)}"></p></div>` : ''}${o.cap ? `<div class="vf-cap">${o.cap}</div>` : ''}</div>`;
@@ -676,8 +681,11 @@
     const pips = grp.map(x => `<i class="${it.splinters[x.id] ? 'on' : ''} ${x.id === id ? 'now' : ''}" style="${it.splinters[x.id] ? `--c:${s.factions[it.splinters[x.id].by].color}` : ''}"></i>`).join('');
     const who = vmCaller(s, rec), sys = rec.sysId != null ? esc(s.systems[rec.sysId].name) : '';
     const obj = T('vmObj_' + sp.type);
-    const msg = T('vm_' + (['echo', 'rumor', 'research', 'trader', 'task', 'chapter'].includes(rec.src) ? rec.src : 'task') + (rec.src === 'research' && !rec.branch ? 'X' : ''),
-      { name: who.name, role: who.role, sys, obj, branch: rec.branch ? T('t_' + rec.branch) : '', task: rec.task ? T('tsk_' + rec.task) : '' });
+    // Splitter als Lohn eines Auftrags: Text des Auftrags (Takt aus der Kammer, Inschrift am Glyphenstein)
+    const vk = rec.src === 'task' && rec.task && ST.i18n.has('vm_task_' + rec.task) ? 'vm_task_' + rec.task
+      : 'vm_' + (['echo', 'rumor', 'research', 'trader', 'task', 'chapter'].includes(rec.src) ? rec.src : 'task') + (rec.src === 'research' && !rec.branch ? 'X' : '');
+    const homeP = s.planets[s.factions[0].home];
+    const msg = T(vk, { name: who.name, role: who.role, sys, obj, branch: rec.branch ? T('t_' + rec.branch) : '', task: rec.task ? T('tsk_' + rec.task) : '', home: homeP ? esc(homeP.name) : '' });
     // Varos Einordnung: was ist das, wohin gehört es, was bringt es uns
     const kinds = [...new Set((rec.gain || []).map(g => g[0]))];
     const varoTxt = [T('varoSpl_' + sp.type), T('vmFits', { g: sp.g, title: T('ilT_' + sp.g) }), have >= grp.length ? T('vmComplete') : T('vmLeft', { n: grp.length - have }), ...kinds.map(k => T('vmGain_' + k))].join(' ');
@@ -777,11 +785,18 @@
     });
   }
   // Auftrag: Beschreibung, was zu tun ist, Belohnung und unser Stand
+  // Werte für alle Auftragstexte: Kosten, Runden, Zielsystem, unsere Hauptstadt (Kammer), Welt mit dem Bauwerk
+  function taskP(s, id) {
+    const t = s.ithran.tasks[id] || {}, def = IT().TASKS[id], f = s.factions[0], home = s.planets[f.home];
+    return { n: fmt(IT().tributeCost(s)), turns: def.turns || 0, sys: t.sysId != null ? esc(s.systems[t.sysId].name) : '',
+      home: home ? esc(home.name) : '', planet: t.planetId != null ? esc(s.planets[t.planetId].name) : '', task: T('tsk_' + id), reward: taskReward(id),
+      lv: IT().lvOf(s, id) || 1, sens: (IT().needOf(s, id) || {}).sensors || 0, bio: (IT().needOf(s, id) || {}).bio || 0, psi: (IT().needOf(s, id) || {}).psi || 0 };
+  }
+  const taskReward = id => IT().TASKS[id].reward.map(r => r.startsWith('relic:') ? T('rr_relic', { item: T('rel_' + r.slice(6)) }) : T('rr_' + r)).join(', ');
   function taskBox(s, id, big) {
     const t = s.ithran.tasks[id], def = IT().TASKS[id], f = s.factions[0];
-    const sys = t && t.sysId != null ? esc(s.systems[t.sysId].name) : '';
-    const p = { n: fmt(IT().tributeCost(s)), turns: def.turns || 0, sys };
-    const rw = def.reward.map(r => r.startsWith('relic:') ? T('rr_relic', { item: T('rel_' + r.slice(6)) }) : T('rr_' + r)).join(', ');
+    const p = taskP(s, id);
+    const rw = taskReward(id);
     const [a, b] = IT().taskProgress(s, f, id);
     const pay = def.kind === 'deliver' && t && t.done == null ? `<button class="btn small primary" data-action="task-pay" ${f.crystal >= IT().tributeCost(s) ? '' : 'disabled'}>${I('crystal')} ${T('tskPay', p)}</button>` : '';
     const go = t && t.sysId != null && t.done == null ? `<button class="btn small" data-action="story-goto" data-id="${t.sysId}">${I('star')} ${T('tskGoto')}</button>` : '';
@@ -794,19 +809,22 @@
     const s = UI.state, it = s.ithran, id = m.task, t = it && it.tasks[id]; if (!t) return Promise.resolve();
     const won = m.key === 'msgTaskDone', mine = won && t.by === 0;
     if (won && !mine) return Promise.resolve();
-    const def = IT().TASKS[id], sys = t.sysId != null ? esc(s.systems[t.sysId].name) : '';
-    const say = won ? T('vmTaskWon', { task: T('tsk_' + id) }) : strip(T('tskM_' + id, { n: fmt(IT().tributeCost(s)), turns: def.turns || 0, sys }));
-    const body = won ? `${relicLine(s, t.gain)}${gainHtml(s, (t.gain || []).filter(g => g[0] !== 'relic'))}` : `${taskBox(s, id, false)}`;
-    const step = vframe({ bg: 'ev:lore', kind: def.ch, from: '0/0', pip: varoFig(84), tag: `${I('goal')} ${won ? T('tskDoneSelf') : T('tskNew')} · ${T('tsk_' + id)}`, sub: say, big: true }) + body;
-    return vmCall({ cls: 'task-call', top: T('vmIncoming'), who: T('varoName'), role: T('varoRoleFull'), steps: [step], btns: [T('continue')], connect: true,
-      onStep: () => ST.Audio.jingle(won ? 'milestone' : 'discovery', true) || ST.Audio.sfx(won ? 'fanfare' : 'research') });
+    const def = IT().TASKS[id], p = taskP(s, id);
+    // Erfüllt: Einstieg (schon erfüllt: Fund, Grund und was wir längst hatten / sonst: was wir getan haben), dann das Ergebnis, das die Belohnung erklärt
+    // Erfüllt in zwei Bildern: erst, wie es dazu kam, dann das Ergebnis mit der Belohnung
+    const tag = `${I('goal')} ${won ? T('tskDoneSelf') : T('tskNew')} · ${T('tsk_' + id)}`;
+    const frame = sub => vframe({ bg: 'ev:lore', kind: def.ch, from: '0/0', pip: varoFig(84), tag, sub, big: true });
+    const steps = won ? [frame(T((t.late ? 'tskL_' : 'tskW_') + id, p)), frame(T('tskR_' + id, p)) + relicLine(s, t.gain) + gainHtml(s, (t.gain || []).filter(g => g[0] !== 'relic'))]
+      : [frame(strip(T('tskM_' + id, p))) + taskBox(s, id, false)];
+    return vmCall({ cls: 'task-call', top: T('vmIncoming'), who: T('varoName'), role: T('varoRoleFull'), steps, btns: steps.map(() => T('continue')), connect: true,
+      onStep: i => { if (!i) ST.Audio.jingle(won ? 'milestone' : 'discovery', true) || ST.Audio.sfx(won ? 'fanfare' : 'research'); } });
   }
   // Gerücht aufgeklärt (nur, wenn unsere Flotte zuerst da war): Oberst Haas meldet das Ergebnis
   function showRumorDone(m) {
     const s = UI.state, r = s.ithran && s.ithran.rumors.find(x => x.id === m.rumor);
     if (!r || r.by !== 0) return Promise.resolve();
-    const sys = s.systems[r.sysId], lead = r.outcome === 'true' ? T('rumL_true_' + r.kind) : T('rumL_' + r.outcome);
-    const step = vframe({ bg: 'ev:rumor', kind: r.outcome, from: r.kind, pip: haasFig(84), tag: `${I('help')} ${T('rumO_' + r.outcome)} · ${esc(sys.name)}`, sub: `${T('vmRumHaas_' + r.outcome)} ${lead}`, big: true })
+    const sys = s.systems[r.sysId], lead = r.outcome === 'true' ? T('rumL_true_' + r.kind) : T('rumL_' + r.outcome, { sys: esc(sys.name) });
+    const step = vframe({ bg: 'ev:rumor', kind: r.outcome, from: r.kind, pip: haasFig(84), tag: `${I('help')} ${T('rumO_' + r.outcome)} · ${esc(sys.name)}`, sub: `${T('vmRumHaas_' + r.outcome, { sys: esc(sys.name) })} ${lead}`, big: true })
       + relicLine(s, r.gain) + gainHtml(s, (r.gain || []).filter(g => g[0] !== 'relic'));
     return vmCall({ cls: 'rumor-call ' + (r.outcome === 'trap' ? 'lost' : ''), top: T('vmIncoming'), who: T('mlIntelName'), role: T('mlIntelRole'), steps: [step], btns: [T('continue')], connect: true,
       onStep: () => { if (r.outcome === 'true') ST.Audio.jingle('milestone', true) || ST.Audio.sfx('fanfare'); else ST.Audio.sfx(r.outcome === 'trap' ? 'explosion' : 'select'); } });
@@ -1077,8 +1095,7 @@
     const s = UI.state, pl = s.planets[plId], r = pl.ruin, f = s.factions[0];
     let inner;
     if (stage !== 3) return Promise.resolve();
-    inner = `<div class="sub">${T('dig_3')} · ${esc(pl.name)}</div><h2>${T('rw_' + r.reward)}</h2><p class="lore-text">${T('rwd_' + r.reward)}</p>
-      ${f.legacy ? `<p class="unl-effect"><b>${T('legacyText')}</b></p>` : ''}`;
+    inner = `<div class="sub">${T('dig_3')} · ${esc(pl.name)}</div><h2>${T('rw_' + r.reward)}</h2><p class="lore-text">${T('rwd_' + r.reward)}</p>`;
     return seqPromise(res => {
       openModal(`<div class="celebrate lore"><div class="rays"></div><div class="lore-glyph">${I('ruin')}</div>${inner}
         <div class="actions center"><button class="btn primary" data-action="close-modal">${T('continue')}</button></div></div>`, 'celebrate-modal unlock-modal lore-modal');
@@ -1624,8 +1641,8 @@
       loss.push({ text: messageText(s, m), kind: 'bad', icon: MSG_ICON[m.key] || 'event', act, key: m.key, planetId: m.planetId });
     }
     const all = loss.concat(notes.filter(n => n.kind === 'bad')), good = notes.filter(n => n.kind === 'gold'), rout = notes.filter(n => n.kind !== 'gold' && n.kind !== 'bad');
-    // Ohne Verluste und mit höchstens drei Meldungen genügen Kurzmeldungen links (mit Knopf, falls es etwas zu zeigen gibt)
-    return { loss, all, good, rout, show: !(!all.length && good.length + rout.length <= 3) };
+    // Das Lagezentrum kommt immer, wenn das Rundenende etwas zu melden hat
+    return { loss, all, good, rout, show: all.length + good.length + rout.length > 0 };
   }
   function turnReport(s, notes, msgs) {
     const { loss, all, good, rout, show } = reportPlan(s, notes, msgs);
@@ -1644,10 +1661,11 @@
     fl.sort((a, b) => rank(a) - rank(b)); rt.sort((a, b) => rank(a) - rank(b));
     // Was die beiden sagen, richtet sich nach dem Wichtigsten in ihrer Spalte
     const k0 = lmsgs[0], kpl = k0 && k0.planetId != null ? esc(s.planets[k0.planetId].name) : '';
-    const has = key => lmsgs.some(m => m.key === key) || msgs.some(m => m.key === key);
-    const kSay = has('msgRaidLost') ? T('vbK_raid', { planet: esc(s.planets[msgs.find(m => m.key === 'msgRaidLost').planetId].name) })
+    const has = key => lmsgs.some(m => m.key === key);
+    const rp = (lmsgs.find(m => m.key === 'msgRaidLost') || {}).planetId, repairNeed = loss.some(n => n.act && n.act.repair);
+    const kSay = rp != null && G.damaged(s.planets[rp]).length ? T('vbK_raid', { planet: esc(s.planets[rp].name) }) : rp != null ? T('vbK_raidFixed', { planet: esc(s.planets[rp].name) })
       : has('msgPlanetLost') ? T('vbK_lost', { planet: kpl }) : has('msgBombarded') ? T('vbK_bomb', { planet: kpl })
-      : has('msgInvadeRepelled') ? T('vbK_repelled', { planet: kpl }) : fl.some(n => n.kind === 'bad') ? T('vbK_damage', { planet: kpl })
+      : has('msgInvadeRepelled') ? T('vbK_repelled', { planet: kpl }) : repairNeed ? T('vbK_damage', { planet: kpl }) : fl.some(n => n.kind === 'bad') ? T('vbK_bad')
       : fl.some(n => n.icon === 'shipyard') ? T('vbK_ships') : fl.some(n => n.icon === 'fleet') ? T('vbK_arrive') : fl.some(n => n.icon === 'sensors') ? T('vbK_map')
       : T(Math.random() < 0.5 ? 'vbK_quiet' : 'vbK_quiet2');
     const upl = m => m && m.planetId != null ? esc(s.planets[m.planetId].name) : '';
@@ -2759,6 +2777,8 @@
   }
 
   const MSG_ICON = { msgCharted: 'sensors', msgChartedOne: 'sensors', msgProbeFound: 'probe', msgPathDone: 'goal', msgStoryRace: 'ruin', msgSplinter: 'ruin', msgInterlude: 'ruin', msgTaskOpen: 'goal', msgTaskDone: 'goal', msgRumor: 'help', msgRumorDone: 'help', msgRumorRace: 'help', msgRumorGone: 'help', msgRelicSet: 'wonder', msgOmen: 'psi', msgContact: 'diplomacy', msgFleetArrived: 'fleet', msgProbe: 'probe', msgProjectDone: 'planetary', msgDefected: 'psi', msgPlanetDefected: 'psi', msgHiddenFound: 'sensors', msgInvented: 'research', msgInterim: 'flask', msgLicense: 'credits', msgPatentLost: 'flask', msgPlagued: 'event', msgPlagueDone: 'event', msgAnchored: 'planetary', msgTerraformed: 'planets', msgExtended: 'planetary', msgColonized: 'planets', msgInvadeWin: 'troops', msgPlanetLost: 'troops', msgInvadeFail: 'troops', msgInvadeRepelled: 'shield', msgBombarded: 'weapons', msgDamaged: 'repair', msgDamagedPop: 'repair', msgRaidLost: 'weapons', msgRaidWon: 'weapons', msgTierUp: 'planets', msgColonizedFull: 'planets', msgRepaired: 'repair', msgBombardDone: 'weapons', msgEliminated: 'sword', msgWarDeclared: 'sword', msgBankrupt: 'credits', msgResearchDone: 'research', msgResearchRedirect: 'lock', msgStoreFull: 'depot', msgBuilt: 'factory', msgShipBuilt: 'shipyard', msgCeasefireEnd: 'diplomacy', msgFocusUp: 'goal', msgFocusDown: 'goal', msgUnrest: 'morale', msgBattle: 'sword', msgMilestone: 'goal', msgRankUp: 'rank', msgPatMedal: 'patent', msgIntelThreat: 'sword', msgIntelColony: 'planets', msgIntelConquest: 'troops', msgIntelBattle: 'sword', msgIntelMoves: 'sensors' };
+  // Belohnung in Worten: „20 Erz, 30 Credits“
+  function rewardWords(r) { return Object.entries(r || {}).filter(([, v]) => v).map(([k, v]) => `${fmt(v)} ${k === 'research' ? T('rpShort') : T(k)}`).join(', '); }
   function messageText(s, m) {
     const p = Object.assign({}, m.params);
     if (p.branch) p.branch = T('t_' + p.branch);
@@ -2779,6 +2799,7 @@
     for (const k of ['n', 'c']) if (typeof p[k] === 'number' && !Number.isInteger(p[k])) p[k] = fmt(p[k], 1);
     if (p.srcK) { p.src = discSrc(p.srcK, p.srcN); p.say = T('srcSay_' + p.srcK, { n: p.srcN || '' }); }
     if (p.pstep) p.pstep = T(p.pstep);
+    if (m.pathStep && ST.Path) { const st = ST.Path.STEPS.find(x => x.id === m.pathStep); p.rw = st ? rewardWords(st.reward) : ''; }
     if (['msgInvented', 'msgInterim', 'msgLicense', 'msgPatentLost'].includes(m.key)) p.item = unlockName({ kind: p.kind, id: p.item });
     if (m.key === 'msgResearchRedirect') { p.from = T('t_' + p.from); p.to = T('t_' + p.to); p.need = String(p.need || '').split(',').filter(Boolean).map(x => { const [k, v] = x.split(':'); return T('t_' + k) + ' ' + v; }).join(', '); }
     if (p.mission) p.mission = T('misT_' + p.mission);
@@ -2796,6 +2817,7 @@
     const unk = p.name === '?';
     if (m.key === 'msgStoryRace') { if (unk) p.name = T(p.what === 'dig' ? 'nsUnknownCap' : 'mlUnkDat'); p.whatTxt = T('race_' + p.what, p); }
     if (m.story && p.name != null) { p.Name = unk ? T('nsUnknownCap') : p.name; if (unk) p.name = T('nsUnknown'); }
+    if (m.key === 'msgTaskDone' && m.params.late) return T(p.self ? 'msgTaskLateSelf' : 'msgTaskLate', p);
     if (m.story && p.self && ['msgChapter', 'msgSplinter', 'msgMissionDone', 'msgGuardianFail', 'msgChoice', 'msgTaskDone', 'msgRumorDone', 'msgRelicSet'].includes(m.key)) return T(m.key + 'Self', p);
     if (m.story && p.self) p.name = T('chrWe');
     if (m.key === 'msgTerraformed') { p.from = T('planetType_' + p.from); p.to = T('planetType_' + p.to); }
@@ -2810,26 +2832,14 @@
       : m.sysId != null ? `<button class="btn small" data-action="goto-sys" data-id="${m.sysId}">${T('goTo')}</button>` : '';
     return `<li class="msg ${m.key} ${isNew ? 'new' : ''}"><span class="msg-ico">${I(MSG_ICON[m.key] || 'info')}</span>
       <div class="grow">${esc(messageText(s, m))}<div class="sub">${T('turn')} ${m.turn}${isNew ? ` · <span class="new-tag">${T('newTag')}</span>` : ''}</div></div>
-      ${m.reportId ? `<button class="btn small" data-action="show-report" data-id="${m.reportId}">${T('showReport')}</button>` : ''}${target}</li>`;
+      ${m.reportId ? `<button class="btn small" data-action="show-report" data-id="${m.reportId}">${T('showReport')}</button>` : msgDetail(s, m) ? `<button class="btn small" data-action="msg-open" data-id="${m.seq}">${T('trShow')}</button>` : ''}${target}</li>`;
   }
-  function openMessages(turnFilter) {
-    const s = UI.state;
-    const turn = turnFilter != null ? turnFilter : s.turn - 1;
-    const readSeq = s.msgReadSeq || 0;
+  // Alle Meldungen in groß (aus der Glocke oder dem Lagezentrum)
+  function openMessages() {
+    const s = UI.state, readSeq = s.msgReadSeq || 0;
     const mine = s.messages.filter(m => m.fid === 0);
-    let body;
-    if (UI.msgAll) {
-      body = `<ul class="list msgs">${mine.slice().reverse().slice(0, 200).map(m => msgItem(s, m, readSeq)).join('') || `<li class="empty">${T('noMessages')}</li>`}</ul>`;
-    } else {
-      const list = mine.filter(m => (m.seq || 0) > readSeq || m.turn === turn).reverse();
-      const own = list.filter(m => !m.intel), intel = list.filter(m => m.intel);
-      body = `${turnSummary(s)}
-        <ul class="list msgs">${own.map(m => msgItem(s, m, readSeq)).join('') || `<li class="empty">${T('noMessages')}</li>`}</ul>
-        ${intel.length ? `<div class="section">${I('sensors')}<h3>${T('intelTitle')}</h3><span class="count">${intel.length}</span></div><p class="sub">${T('intelHint')}</p>
-        <ul class="list msgs intel">${intel.map(m => msgItem(s, m, readSeq)).join('')}</ul>` : ''}`;
-    }
-    openModal(`${modalHead(T('mlTitle'), 'mail')}${commTabs(s, 'log')}<h3 class="log-title">${UI.msgAll ? T('messagesTitle') : T('turnReport', { n: turn })}</h3>${body}
-      <div class="actions"><button class="btn small" data-action="msg-all">${UI.msgAll ? T('back') : T('allTurns')}</button></div>`, 'wide');
+    const body = `<ul class="list msgs">${mine.slice().reverse().slice(0, 300).map(m => msgItem(s, m, readSeq)).join('') || `<li class="empty">${T('noMessages')}</li>`}</ul>`;
+    openModal(`${modalHead(T('messagesTitle'), 'bell')}${body}`, 'wide');
     s.msgReadSeq = s.msgSeq || 0;
     renderTopbar();
   }
@@ -3015,7 +3025,7 @@
       }).join('')}</ul>`;
     }
     const myF = UI.state.factions[0];
-    openModal(`${modalHead(T('empireTitle'), 'fleet')}<p class="sub own-strat">${I('rank')} ${myF.traits && myF.traits.strategy ? T('yourStrategy', { s: T('tr_' + myF.traits.strategy), perk: T('perk_' + myF.traits.strategy), weak: T('weak_' + myF.traits.strategy) }) : T('yourStrategyNone')}</p>${head}<div class="etab-body">${body}</div>`, 'wide');
+    openModal(`${modalHead(T('empireTitle'), 'fleet')}${turnSummary(s)}<p class="sub own-strat">${I('rank')} ${myF.traits && myF.traits.strategy ? T('yourStrategy', { s: T('tr_' + myF.traits.strategy), perk: T('perk_' + myF.traits.strategy), weak: T('weak_' + myF.traits.strategy) }) : T('yourStrategyNone')}</p>${head}<div class="etab-body">${body}</div>`, 'wide emp-modal' + (document.querySelector('#modal-root .emp-modal') ? ' noanim' : ''));
     if (ST.Tutorial) { ST.Tutorial.flags.empire = true; ST.Tutorial.update(); }
   }
 
@@ -3242,7 +3252,6 @@
         <label class="check"><input type="checkbox" data-action="guide" ${ST.Save.getPref('guide', true) ? 'checked' : ''}> ${T('guidePref')}</label>
         <div class="slider-row"><label>${I('messages')}${T('newsModeLbl')}</label><select data-action="news-mode">${['show', 'simple', 'off'].map(k => `<option value="${k}" ${newsMode() === k ? 'selected' : ''}>${T('newsMode_' + k)}</option>`).join('')}</select></div>
         <label class="check"><input type="checkbox" data-action="news-auto" ${ST.Save.getPref('newsAuto', false) ? 'checked' : ''}> ${T('newsAuto')}</label>
-        <label class="check"><input type="checkbox" data-action="log-auto" ${ST.Save.getPref('logAuto', false) ? 'checked' : ''}> ${T('logAutoPref')}</label>
         <div class="slider-row"><label>${T('language')}</label><select data-action="lang">
           <option value="de" ${ST.i18n.lang === 'de' ? 'selected' : ''}>Deutsch</option><option value="en" ${ST.i18n.lang === 'en' ? 'selected' : ''}>English</option></select></div>
         <div class="actions"><button class="btn" data-action="restart-tutorial">${I('help')} ${T('restartTutorial')}</button><button class="btn" data-action="about">${I('info')} ${T('tmAbout')}</button></div>
@@ -3539,7 +3548,7 @@
           head.classList.remove('in'); void head.offsetWidth; head.classList.add('in');
           if (it.by != null) {
             const f = s.factions[it.by];
-            live.innerHTML = `<div class="ns-inset ${it.race ? 'warn' : ''}" style="--c:${f.color}"><span class="live-wrap">${face(f, 92, 'fig')}<i class="live">${T('nwLive')}</i></span><div><b>${esc(f.name)}</b><p>${it.race ? T('nsRaceHint') : `„${boast(s, it.by, it.what || T('nwPatent'))}“`}</p></div></div>`;
+            live.innerHTML = `<div class="ns-inset ${it.race ? 'warn' : ''}" style="--c:${f.color}"><span class="live-wrap">${face(f, 92, 'fig')}<i class="live">${T('nwLive')}</i></span><div><b>${esc(f.name)}</b>${it.race ? `<p>${T('nsRaceHint')}</p>` : it.what ? `<p>„${boast(s, it.by, it.what)}“</p>` : `<p>${T('nsNoComment')}</p>`}</div></div>`;
           } else live.innerHTML = '';
           extra.innerHTML = '';
           if (idx > 1) ST.Audio.sfx(it.breaking ? 'alarm' : 'select');
@@ -3586,7 +3595,7 @@
         const first = !s.story.sehtIntro; if (first) s.story.sehtIntro = s.turn;
         out.push(addMail(s, 'chapter', { n: m.chapter, by: P.by, first, adv: (varoAdvice(s, m, P.by) || {}).text || '' }, 2));
       } else if (m.key === 'msgTaskOpen') out.push(addMail(s, 'task', { id: m.task }, 2));
-      else if (m.key === 'msgTaskDone' && P.by !== 0) out.push(addMail(s, 'taskOther', { id: m.task, by: P.by }, 1));
+      else if (m.key === 'msgTaskDone' && P.by !== 0) out.push(addMail(s, 'taskOther', { id: m.task, by: P.by, late: P.late ? 1 : 0 }, P.late ? 2 : 1));
       else if (m.key === 'msgRumor') out.push(addMail(s, 'rumor', { rid: m.rumor }, 1));
       else if (m.key === 'msgRumorDone' && P.by !== 0) out.push(addMail(s, 'rumorOther', { rid: m.rumor, by: P.by }, 1));
       else if ((m.key === 'msgMissionDone' || m.key === 'msgGuardianFail') && P.by !== 0) out.push(addMail(s, 'mission', { id: m.mission, by: P.by, fail: m.key === 'msgGuardianFail', sys: P.sys, lost: P.lost, dmg: P.dmg }, 2));
@@ -3597,12 +3606,7 @@
   }
   const mailUnread = s => (s.mail || []).filter(m => !m.read).length;
   // Reiter oben im Kommunikationsfenster: Post (Briefe mit Anhängen) und Logbuch (Zugbericht)
-  function commTabs(s, on) {
-    const mu = mailUnread(s), lu = unreadCount(s), imp = (s.mail || []).some(m => !m.read && m.prio > 1);
-    const c = (n, cls) => n ? `<span class="ct-n ${cls || ''}">${n}</span>` : '';
-    return `<div class="comm-tabs"><button class="${on === 'post' ? 'on' : ''}" data-action="comm-post">${I('mail')}<b>${T('ctPost')}</b>${c(mu, imp ? 'imp' : '')}<small>${T('ctPostSub')}</small></button>
-      <button class="${on === 'log' ? 'on' : ''}" data-action="comm-log">${I('messages')}<b>${T('ctLog')}</b>${c(lu)}<small>${T('ctLogSub')}</small></button></div>`;
-  }
+  function commTabs() { return ''; }
   // Inhalt einer Nachricht: Absender, Betreff, Absätze, Anhänge
   function mailView(s, m) {
     const r = m.ref || {}, who = r.by != null ? (s.factions[0].contacts.includes(r.by) ? esc(s.factions[r.by].name) : T('nsUnknown')) : '';
@@ -3623,12 +3627,12 @@
     } else if (m.kind === 'task') {
       const t = s.ithran.tasks[r.id] || {}, def = IT().TASKS[r.id];
       subj = T('mlSubjTask', { task: T('tsk_' + r.id) });
-      body.push(T('tskM_' + r.id, { n: fmt(IT().tributeCost(s)), turns: def.turns || 0, sys: t.sysId != null ? esc(s.systems[t.sysId].name) : '' }), T('mlTask2'));
+      body.push(T('tskM_' + r.id, taskP(s, r.id)), T('mlTask2'));
       att = [{ k: 'task', id: r.id, label: T('mlAttTask') }, ...map(t.sysId)];
     } else if (m.kind === 'taskOther') {
       subj = T('mlSubjTaskOther', { task: T('tsk_' + r.id) });
       const open = IT().openTasks(s);
-      body.push(T('mlTaskOther', { Who, task: T('tsk_' + r.id) }), open.length ? T('mlTaskOpen', { list: open.map(id => '„' + T('tsk_' + id) + '“').join(', ') }) : T('mlTaskNone'));
+      body.push(T(r.late ? 'mlTaskLate' : 'mlTaskOther', Object.assign(taskP(s, r.id), { Who, desc: T('tskD_' + r.id, taskP(s, r.id)) })), open.length ? T('mlTaskOpen', { list: open.map(id => '„' + T('tsk_' + id) + '“').join(', ') }) : T('mlTaskNone'));
     } else if (m.kind === 'rumor' || m.kind === 'rumorOther') {
       from = 'intel';
       const ru = s.ithran.rumors.find(x => x.id === r.rid) || {}, sys = ru.sysId != null ? esc(s.systems[ru.sysId].name) : '';
@@ -3814,7 +3818,7 @@
   function refresh() { if (!UI.state) return; ST.Attention.invalidate(); renderTopbar(); if (ST.HomeUI) ST.HomeUI.applyMenus(UI.state); renderSide(); }
 
   ST.UI = Object.assign(UI, {
-    $, esc, toast, dismissToast, reportPlan, replayAct, damageBox, discoverySpecial, toggleToastHist, placeDock, renderTopbar, renderSide, refresh, openModal, closeModal, seqPromise, seqGate, seqRelease, seqClick, peekModal, unpeekModal, modalHead, openResearch, openDiplomacy,
+    $, esc, toast, dismissToast, msgDetail, turnSummary, reportPlan, rewardWords, replayAct, damageBox, discoverySpecial, toggleToastHist, placeDock, renderTopbar, renderSide, refresh, openModal, closeModal, seqPromise, seqGate, seqRelease, seqClick, peekModal, unpeekModal, modalHead, openResearch, openDiplomacy,
     openMessages, turnReport, openStats, drawChart, openMenu, openAbout, showGameOver, showNews, maybeBroadcast, showBroadcast, newsMode, showUnlock, showInventions, showLabReport, updateLabBits, labPanel, unlockName, showWonder, showEvent, showEventResult, playEvent, showArrivals, showDiscovery, fleetPickOf: fleetPick, pickLabels, showColony, showMoment, showLore, openLore, showChapter, pickChapter, showBriefing, showActTrailer, mailFromMsgs, mailBanner, urgentGate, openComm, mailArch, mailAllRead, mailOpen, mailAtt, mailUnread, showSplinter, showInterlude, showTask, showRumorDone, showOmen, showMission, showChoice, showChoiceResult, openChronicle, factionChip, messageText, costHtml, openGoals, showRankUp, showHonors, openEmpire, openBuildingDetail, openShipDetail, openShipRegister,
     vmCall, vframe, replyBox, showPromoIntro, showPatentMedal, setupTooltips, mapTip, systemTipHtml, face, speciesOf, collectCanvases, tip, unreadCount, starsHtml, openWarTable, figure, voiceBox, eventFx, reqText,
   });
@@ -3830,6 +3834,7 @@
     try { return fn(...args); } finally { UI.inStack = false; }
   };
   for (const n of ['openResearch', 'openDiplomacy', 'openMessages', 'openStats', 'openMenu', 'openGoals', 'openEmpire', 'openBuildingDetail', 'openShipDetail', 'openShipRegister', 'openWarTable', 'openLore', 'openChronicle']) UI[n] = stacked(n, UI[n]);
+  UI.reopenReport = html => { openModal(html, 'vb-modal'); UI.modalCleanup = UI.reportKeep; UI.reportKeep = null; };
   UI.closeTop = () => {
     const st = UI.modalStack;
     st.pop();

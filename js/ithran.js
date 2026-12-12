@@ -75,7 +75,7 @@
     if (state.ithran) return;
     const it = init(state);
     // Aufträge, deren Kapitel schon bekannt ist, sind sofort offen
-    for (const id of TASK_ORDER) if (known(state) >= TASKS[id].ch) it.tasks[id] = { open: state.turn, done: null, by: null, hold: {} };
+    for (const id of TASK_ORDER) if (known(state) >= TASKS[id].ch) it.tasks[id] = openTask(state, id);
   }
 
   // ---------- Splitter ----------
@@ -137,11 +137,22 @@
   }
 
   // ---------- Aufträge ----------
+  // Ziel beim Erscheinen: eine Stufe über dem besten Stand aller Völker (mindestens die Grundforderung, höchstens das Maximum),
+  // damit jeder Auftrag ein offenes Rennen ist und nicht schon erledigt ankommt
+  function goalFor(state, id) {
+    const T0 = TASKS[id], alive = state.factions.filter(f => f.alive), out = {};
+    if (T0.need) { out.need = {}; for (const [b, v] of Object.entries(T0.need)) out.need[b] = Math.min(D.TECH_MAX, Math.max(v, 1 + Math.max(0, ...alive.map(f => G.lvl(f, b))))); }
+    if (T0.b) { const max = D.BUILDINGS[T0.b].max || T0.lv; out.lv = Math.min(max, Math.max(T0.lv, 1 + Math.max(0, ...state.planets.filter(p => p.owner != null).map(p => G.bl(p, T0.b))))); }
+    return out;
+  }
+  const needOf = (state, id) => { const t = state.ithran.tasks[id]; return (t && t.need) || TASKS[id].need; };
+  const lvOf = (state, id) => { const t = state.ithran.tasks[id]; return (t && t.lv) || TASKS[id].lv; };
+  function openTask(state, id) { return Object.assign({ open: state.turn, done: null, by: null, hold: {} }, goalFor(state, id)); }
   function taskMet(state, f, id) {
-    const T0 = TASKS[id], mine = state.planets.filter(p => p.owner === f.id);
-    const resOk = !T0.need || Object.entries(T0.need).every(([b, v]) => G.lvl(f, b) >= v);
+    const T0 = TASKS[id], mine = state.planets.filter(p => p.owner === f.id), need = needOf(state, id);
+    const resOk = !need || Object.entries(need).every(([b, v]) => G.lvl(f, b) >= v);
     if (T0.kind === 'research') return resOk;
-    if (T0.kind === 'build' || T0.kind === 'buildres') return resOk && mine.some(p => G.bl(p, T0.b) >= T0.lv);
+    if (T0.kind === 'build' || T0.kind === 'buildres') return resOk && mine.some(p => G.bl(p, T0.b) >= lvOf(state, id));
     if (T0.kind === 'hold') { const t = state.ithran.tasks[id]; return ((t.hold || {})[f.id] || 0) >= T0.turns; }
     return false;
   }
@@ -157,8 +168,13 @@
     const t = state.ithran.tasks[id]; if (!t || t.done != null) return;
     t.done = state.turn; t.by = fid;
     const f = G.faction(state, fid);
-    t.gain = grant(state, f, TASKS[id].reward, 'task', { task: id, sysId: t.sysId });
-    msgAll(state, 'msgTaskDone', { by: fid, task: id }, { task: id });
+    // Bauaufträge: auf welcher Welt steht das Bauwerk (für den Brief)
+    const T0 = TASKS[id];
+    if (T0.b) { const pl = state.planets.filter(p => p.owner === fid).sort((a, b) => G.bl(b, T0.b) - G.bl(a, T0.b))[0]; if (pl) t.planetId = pl.id; }
+    t.gain = grant(state, f, T0.reward, 'task', { task: id, sysId: t.sysId });
+    // late: der Auftrag war in derselben Runde neu, der Finder hatte schon alles beisammen (Kristallopfer zählt nie dazu, das ist eine bewusste Zahlung)
+    t.late = T0.kind !== 'deliver' && t.open === state.turn ? 1 : 0;
+    msgAll(state, 'msgTaskDone', { by: fid, task: id, late: t.late }, { task: id });
   }
   // Tribut zahlen (Spieler über die Chronik, KI automatisch)
   function payTribute(state, fid) {
@@ -228,10 +244,12 @@
     const it = state.ithran; if (!it) return;
     const n = known(state);
     // Aufträge öffnen
+    // Neue Aufträge werden erst gemeldet, wenn feststeht, dass nicht schon jemand alles erfüllt hat (sonst käme Auftrag und „zu spät“ in einem Atemzug)
+    const fresh = [];
     for (const id of TASK_ORDER) if (!it.tasks[id] && n >= TASKS[id].ch) {
-      it.tasks[id] = { open: state.turn, done: null, by: null, hold: {} };
+      it.tasks[id] = openTask(state, id);
       if (id === 'vigil') it.tasks[id].sysId = holdSys(state);
-      msgAll(state, 'msgTaskOpen', { task: id }, { task: id });
+      fresh.push(id);
     }
     // Wache halten: bewaffnete Flotte im Zielsystem
     const vg = it.tasks.vigil;
@@ -247,6 +265,7 @@
       const w = order.find(f => taskMet(state, f, id));
       if (w) completeTask(state, id, w.id);
     }
+    for (const id of fresh) if (it.tasks[id].done == null) msgAll(state, 'msgTaskOpen', { task: id }, { task: id });
     // Forschungsstufen: manchmal entziffern die Forscher einen Splitter im Rauschen
     it.lvls = it.lvls || {};
     for (const f of state.factions) if (f.alive) {
@@ -300,9 +319,9 @@
   const openTasks = state => state.ithran ? TASK_ORDER.filter(id => state.ithran.tasks[id] && state.ithran.tasks[id].done == null) : [];
   // Fortschritt eines Auftrags für die Anzeige: [aktuell, Ziel]
   function taskProgress(state, f, id) {
-    const T0 = TASKS[id], mine = state.planets.filter(p => p.owner === f.id);
-    if (T0.kind === 'research') { const e = Object.entries(T0.need); return [e.reduce((a, [b, v]) => a + Math.min(v, G.lvl(f, b)), 0), e.reduce((a, [, v]) => a + v, 0)]; }
-    if (T0.kind === 'build' || T0.kind === 'buildres') { const lv = Math.max(0, ...mine.map(p => G.bl(p, T0.b))); const e = Object.entries(T0.need || {}); return [Math.min(T0.lv, lv) + e.reduce((a, [b, v]) => a + Math.min(v, G.lvl(f, b)), 0), T0.lv + e.reduce((a, [, v]) => a + v, 0)]; }
+    const T0 = TASKS[id], mine = state.planets.filter(p => p.owner === f.id), need = needOf(state, id), L = lvOf(state, id);
+    if (T0.kind === 'research') { const e = Object.entries(need); return [e.reduce((a, [b, v]) => a + Math.min(v, G.lvl(f, b)), 0), e.reduce((a, [, v]) => a + v, 0)]; }
+    if (T0.kind === 'build' || T0.kind === 'buildres') { const lv = Math.max(0, ...mine.map(p => G.bl(p, T0.b))); const e = Object.entries(need || {}); return [Math.min(L, lv) + e.reduce((a, [b, v]) => a + Math.min(v, G.lvl(f, b)), 0), L + e.reduce((a, [, v]) => a + v, 0)]; }
     if (T0.kind === 'hold') return [(state.ithran.tasks[id].hold || {})[f.id] || 0, T0.turns];
     if (T0.kind === 'deliver') return [Math.min(f.crystal, tributeCost(state)), tributeCost(state)];
     return [0, 1];
@@ -311,6 +330,6 @@
   ST.Ithran = {
     SPLINTERS, GROUPS, PER, RELICS, SETS, SET_ORDER, TASKS, TASK_ORDER, RUMOR_KINDS, RUMOR_LIFE, OMENS,
     init, migrate, tick, check, findSplinter, spawnRumor, nextSplinter, relicFx, setOwned, credibility, payTribute, tributeCost, taskProgress, taskMet,
-    targets, echoAt, rumorAt, openTasks, sensorMult, researchBonus, omenActive, holdSys,
+    targets, echoAt, rumorAt, openTasks, needOf, lvOf, goalFor, sensorMult, researchBonus, omenActive, holdSys,
   };
 })();

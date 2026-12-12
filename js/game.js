@@ -634,7 +634,7 @@
     const rk = ST.Progress ? ST.Progress.rankMult(state, pl.owner) : 1;
     // Gebäude-, Technik- und Wunderboni addieren sich je Ertragsart
     const industry = (2 + w * a.industry * 2.5 * (1 + 0.25 * b('factory') + wonderFx(state, pl.owner, 'industry') + 0.06 * lvl(f, 'construct') + (done.dyson ? 0.5 : 0) + perk(f, 'industry', state))) * rk * richInd;
-    const research = w * a.research * 3 * (1 + 0.25 * b('lab') + wonderFx(state, pl.owner, 'research') + (f.legacy ? 0.15 : 0) + (ST.Story ? ST.Story.researchBonus(state, f) : 0) + 0.1 * b('academy') + (done.dyson ? 0.25 : 0) + perk(f, 'research', state)) * rk;
+    const research = w * a.research * 3 * (1 + 0.25 * b('lab') + wonderFx(state, pl.owner, 'research') + (ST.Story ? ST.Story.researchBonus(state, f) : 0) + 0.1 * b('academy') + (done.dyson ? 0.25 : 0) + perk(f, 'research', state)) * rk;
     const credits = pl.pop * f.taxRate * 3 * (1 + 0.2 * b('spaceport')) * (1 + wonderFx(state, pl.owner, 'credits') + focusFx(state, f, 'credits'));
     // Schwierigkeit: KI-Völker wirtschaften etwas schwächer oder stärker
     const dk = f.isHuman ? 1 : ({ easy: 0.85, normal: 1, hard: 1.15, brutal: 1.35 }[state.settings.difficulty] || 1);
