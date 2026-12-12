@@ -222,7 +222,8 @@
     const s = M.state;
     const overlay = $('#turn-overlay');
     ST.Audio.sfx('endturn');
-    const msgStart = s.messages.length;
+    // Nach laufender Nummer, nicht nach Position: Der Speicher hält nur die letzten 600 Meldungen, ab etwa Runde 60 verschob die Position alles
+    const msgStart = s.msgSeq || 0;
     Rn.R.intel = [];
     UI.reportHit = new Set();
     // Was das Rundenende meldet, sammelt sich ab jetzt fürs Lagezentrum (links stehen nur Antworten auf eigene Klicks)
@@ -261,8 +262,8 @@
     if (UI.view && UI.view.type === 'fleet' && !s.fleets.find(f => f.id === UI.view.id)) UI.view = null;
     if (UI.view && UI.view.type === 'planet' && s.planets[UI.view.id].owner !== 0 && !G.isExplored(s, 0, s.planets[UI.view.id].systemId)) UI.view = null;
     UI.refresh(); paintShipIcons(document);
-    M.turnAll = s.messages.slice(msgStart);
-    const myMsgs = s.messages.slice(msgStart).filter(m => m.fid === 0);
+    M.turnAll = s.messages.filter(m => m.seq > msgStart);
+    const myMsgs = M.turnAll.filter(m => m.fid === 0);
     const modals0 = UI.modalCount || 0;
     // Ab hier sammeln sich die kurzen Meldungen für den Lagebericht am Ende der Folge
     UI.notes = UI.notes || []; UI.momentShown = new Set();
@@ -359,6 +360,7 @@
       else if (m.key === 'msgTaskDone' && m.params.by === 0) await UI.showTask(m);
       else if (m.key === 'msgRumorDone' && m.params.by === 0) await UI.showRumorDone(m);
       else if ((m.key === 'msgMissionDone' || m.key === 'msgGuardianFail') && m.params.by === 0) await UI.showMission(m);
+      else if (m.key === 'msgGuardianHere') await UI.showGuardianAsk(m);
       else if (m.key === 'msgChapter' && m.params.by === 0) await UI.showChapter(m.chapter);
       else if (m.key === 'msgChoice' && m.params.by !== 0) await UI.showChoiceResult();
       else if ((m.key === 'msgFragment' || m.key === 'msgFragmentSite') && m.waiting) UI.toast(UI.messageText(s, m), 'good', 'ruin');
@@ -638,6 +640,11 @@
       case 'ns-skip': UI.nsSkip && UI.nsSkip(); return;
       case 'first-pick': ST.HomeUI.pickFirst(el.dataset.opt); return;
       case 'story-pick': UI.pickChapter(el.dataset.id, el.dataset.opt); return;
+      case 'news-pick': { const v = el.dataset.mode; ST.Save.setPref('newsMode', v); ST.Save.setPref('news', true); ST.Audio.sfx('click'); UI.closeModal(); UI.toast(T('nmSet_' + v), 'good', 'messages'); return; }
+      case 'news-replay': UI.closeModal(); UI.replayNews(); return;
+      case 'grd-attack': UI.pickGuardian(true); return;
+      case 'grd-wait': UI.pickGuardian(false); return;
+      case 'grd-toggle': { const m = s.story.missions.guardian; ST.Story.orderGuardian(s, 0, !(m.order && m.order[0] != null)); ST.Audio.sfx('click'); UI.openChronicle && document.querySelector('#modal-root .chronicle-modal') ? UI.openChronicle() : UI.refresh(); return; }
       case 'story-decide': UI.closeModal(); UI.showChoice(); return;
       case 'story-choice-show': UI.showChoiceResult(); return;
       case 'story-choose': {
@@ -844,9 +851,11 @@
         const to = +el.dataset.to, type = el.dataset.type;
         const r = G.propose(s, 0, to, type);
         const name = s.factions[to].name;
-        if (r.accepted && (type === 'peace' || type === 'alliance')) { UI.showMoment({ kind: 'treaty', other: to, type }).then(() => UI.openDiplomacy()); return; }
-        if (type !== 'war') UI.toast(r.accepted ? T('accepted', { name }) : T('declined', { name }), r.accepted ? 'good' : 'bad');
-        UI.openDiplomacy(); return;
+        // Antwort des Gesandten: Satz nach Haltung des Volks, Grund und Folge stehen in der Diplomatietafel
+        UI.dipReply = { to, type, war: type === 'war', ok: type === 'war' || !!r.accepted, why: r.why, n: r.n, delta: r.delta, v: 1 + Math.floor(Math.random() * 2), text: type === 'war' ? T('dipWarSaid', { name }) : r.accepted ? T('accepted', { name }) : T('declined', { name }) };
+        if (r.accepted && (type === 'peace' || type === 'alliance')) { const rep = UI.dipReply; UI.showMoment({ kind: 'treaty', other: to, type }).then(() => { UI.dipReply = rep; UI.openDiplomacy(); UI.dipReply = null; }); return; }
+        ST.Audio.sfx(type === 'war' ? 'alarm' : r.accepted ? 'fanfare' : 'error');
+        UI.openDiplomacy(); UI.dipReply = null; return;
       }
       case 'answer': {
         const p = s.proposals[+el.dataset.idx], yes = el.dataset.yes === '1';

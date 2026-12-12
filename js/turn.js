@@ -24,7 +24,7 @@
     const resolver = hooks.resolveBattle || ((b) => { C.runAll(state, b); return Promise.resolve(); });
     const progress = hooks.onProgress || (() => {});
     const phase = hooks.onPhase || (() => {});
-    const startMsg = state.messages.length;
+    const startMsg = state.msgSeq || 0;
 
     // 1. Spielerflotten bewegen sich, Kämpfe des Spielers
     await phase(0);
@@ -49,6 +49,8 @@
     await runBattlesFor(state, 0, resolver, progress);
     // Angekündigter Piratenüberfall: Schlachten über den Heimatwelten, die kämpfen wollen
     if (ST.Home) await ST.Home.raidBattles(state, resolver, progress);
+    // Wächter der Ithraner: Angriff, wenn befohlen
+    if (ST.Story) await ST.Story.guardianBattles(state, 0, resolver, progress);
 
     // 2. KI-Völker nacheinander
     for (const f of state.factions) {
@@ -58,6 +60,7 @@
       ST.AI.takeTurn(state, f);
       G.moveFleets(state, f.id);
       await runBattlesFor(state, f.id, resolver, progress);
+      if (ST.Story) await ST.Story.guardianBattles(state, f.id, resolver, progress);
       const seen = snap ? ST.Intel.diff(state, snap) : [];
       if (hooks.afterFaction) await hooks.afterFaction(f, seen);
     }
@@ -77,7 +80,7 @@
     G.recordHistory(state);
     if (ST.Progress) state.pendingEvents = (state.pendingEvents || []).concat(ST.Progress.check(state));
     G.checkVictory(state);
-    return state.messages.slice(startMsg).filter(m => m.fid === 0);
+    return state.messages.filter(m => m.seq > startMsg && m.fid === 0);
   }
 
   ST.Turn = { endTurn };

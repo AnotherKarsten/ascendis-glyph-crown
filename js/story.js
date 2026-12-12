@@ -116,7 +116,7 @@
         // Stärke des Wächters: gemessen an den Flotten der Galaxis, damit er spät nicht zum Spaziergang wird
         const tot = state.factions.filter(f => f.alive).map(f => state.fleets.filter(fl => fl.owner === f.id).reduce((a, fl) => a + G.fleetPower(state, fl), 0));
         const avg = tot.reduce((a, b) => a + b, 0) / Math.max(1, tot.length);
-        m.hp = m.max = Math.round(Math.max(350, avg * 0.55));
+        m.hp = m.max = Math.round(Math.max(240, avg * 0.37));
       }
       for (const f of state.factions) if (f.alive) G.chart(state, f, m.sysId, 'story', '', true);
     }
@@ -154,7 +154,8 @@
     if (!mo) return;
     const fl = here(mo.sysId);
     if (!fl.length) return;
-    if (mo.id === 'guardian') return fightGuardian(state, fid, fl);
+    // Der Wächter: Ankunft melden, gekämpft wird in einer echten Schlacht (guardianBattles), nicht schon beim Eintreffen
+    if (mo.id === 'guardian') return guardianArrive(state, fid, fl);
     completeMission(state, mo.id, fid, null, fleetCtx(fl));
   }
 
@@ -180,27 +181,99 @@
     if (id === 'archive' && !f.isHuman) choose(state, fid, aiChoice(state, f));
   }
 
-  // Der Wächter: ein uraltes Schiff. Wer stark genug ist, bezwingt ihn; wer scheitert, schwächt ihn für die Nächsten.
-  function fightGuardian(state, fid, fleets) {
+  // ---------- Der Wächter: ein uraltes Schiff der Ithraner, bekämpft in einer echten Schlacht ----------
+  // Wer stark genug ist, bezwingt ihn; wer scheitert, schwächt ihn für die Nächsten. Für alle Völker dieselben Regeln.
+  const GUARDIAN = -2;
+  const GRD_ESC = 'phantom';
+  // Anteil des Kerns an der Kraft: so steht eine gleich starke Flotte etwa bei gleichen Chancen
+  const GRD_CORE = 0.4;
+  function ensureGuardian(state) {
+    if (!state.factions[GUARDIAN]) state.factions[GUARDIAN] = { id: GUARDIAN, name: ST.T ? ST.T('grdName') : 'Wächter', color: '#b48cff', species: 'ithran', guardian: true,
+      alive: false, research: { levels: {} }, inv: {}, traits: { tactics: 'prudent' }, contacts: [], fleetCounter: 0, credits: 0, ore: 0, crystal: 0 };
+    state.attitude[GUARDIAN] = state.attitude[GUARDIAN] || {};
+    return state.factions[GUARDIAN];
+  }
+  const armedAt = (state, fid, sysId) => state.fleets.filter(fl => fl.owner === fid && fl.systemId === sysId && fl.dest == null && G.fleetArmed(fl));
+  // Eintreffen einer bewaffneten Flotte: der Spieler bekommt eine Meldung mit der Frage, ob er angreift
+  function guardianArrive(state, fid, fleets) {
     const m = state.story.missions.guardian;
-    const armed = fleets.filter(fl => G.fleetArmed(fl));
-    if (!armed.length) return;
+    const armed = fleets.filter(fl => G.fleetArmed(fl)); if (!armed.length) return;
+    m.seen = m.seen || {};
+    const ids = armed.map(fl => fl.id).sort().join(',');
+    if (m.seen[fid] && m.seen[fid].ids === ids) return;
+    m.seen[fid] = { ids, turn: state.turn };
+    if (G.faction(state, fid).isHuman) G.message(state, fid, 'msgGuardianHere', { sys: state.systems[m.sysId].name, fleet: armed[0].name }, { sysId: m.sysId, guardianAsk: 1 });
+  }
+  // Der Wächter als Flotte: ein großer Kern und Begleiter, zusammen so stark wie seine verbliebene Kraft
+  const basePow = cls => { const s = D.SHIPS[cls]; return s.atk * 2 + (s.hull + s.shield) * 0.5; };
+  function guardianBattle(state, fid) {
+    const C = ST.Combat, m = state.story.missions.guardian;
+    ensureGuardian(state);
+    const esc = Math.max(2, Math.min(6, Math.round(m.hp / 150)));
+    const gfl = G.createFleet(state, GUARDIAN, m.sysId, { leviathan: 1, [GRD_ESC]: esc });
+    gfl.name = ST.T ? ST.T('grdFleet') : 'Wächter';
+    const b = C.createBattle(state, m.sysId, fid, GUARDIAN);
+    b.units = b.units.filter(u => !(u.side === 'D' && u.wing));
+    for (const u of b.units) {
+      if (u.side !== 'D') continue;
+      const share = u.cls === 'leviathan' ? GRD_CORE : (1 - GRD_CORE) / esc, k = m.hp * share / basePow(u.cls);
+      u.atk *= k; u.hullMax *= k; u.hull *= k; u.shieldMax *= k; u.shield *= k;
+      if (u.cls === 'leviathan') { u.guardian = true; u.speed *= 0.5; }
+    }
+    b.guardian = true;
+    return { b, gfl };
+  }
+  // Siegchance für die Oberfläche und die KI (die Schlacht mehrmals durchgespielt), ohne den Spielstand zu ändern
+  function guardianOdds(state, fid) {
+    const mo = openMission(state); if (!mo || mo.id !== 'guardian' || !armedAt(state, fid, mo.sysId).length) return null;
+    const C = ST.Combat, keep = state.nextId, cnt = ensureGuardian(state).fleetCounter;
+    const { b, gfl } = guardianBattle(state, fid);
+    C.aiTactics(state, b, 'D'); C.aiTactics(state, b, 'A');
+    const odds = C.winChance(state, b, 'A', 16);
+    state.fleets = state.fleets.filter(x => x !== gfl); state.nextId = keep; state.factions[GUARDIAN].fleetCounter = cnt;
+    return { odds, mine: armedAt(state, fid, mo.sysId).reduce((a, fl) => a + G.fleetPower(state, fl), 0), hp: state.story.missions.guardian.hp, max: state.story.missions.guardian.max };
+  }
+  // Angriff befehlen (Spieler über die Meldung oder die Chronik): die Schlacht folgt beim Rundenende
+  function orderGuardian(state, fid, on) {
+    const m = state.story.missions.guardian; if (!m) return;
+    m.order = m.order || {};
+    if (on) m.order[fid] = state.turn; else delete m.order[fid];
+  }
+  // Beim Rundenende, nach den übrigen Schlachten des Volks: angreifen, wenn befohlen (Spieler) oder aussichtsreich (KI)
+  async function guardianBattles(state, fid, resolver, progress) {
+    const mo = openMission(state); if (!mo || mo.id !== 'guardian') return;
+    const m = state.story.missions.guardian, f = G.faction(state, fid);
+    const fleets = armedAt(state, fid, m.sysId);
+    m.order = m.order || {};
+    if (!fleets.length) { delete m.order[fid]; return; }
     m.tried = m.tried || {};
     if (m.tried[fid] === state.turn) return;
+    if (f.isHuman) { if (m.order[fid] == null) return; }
+    else {
+      // KI: greift an, wenn die Chancen gut stehen, nach längerem Warten auch bei mäßigen Chancen
+      const o = guardianOdds(state, fid), waited = state.turn - ((m.seen && m.seen[fid] && m.seen[fid].turn) || state.turn);
+      if (!o || !(o.odds >= 0.5 || (o.odds >= 0.25 && waited >= 3))) return;
+    }
+    delete m.order[fid];
     m.tried[fid] = state.turn;
-    const pw = armed.reduce((a, fl) => a + G.fleetPower(state, fl), 0);
-    const win = pw >= m.hp || G.rand(state) < 0.3 * pw / m.hp;
-    const frac = win ? Math.max(0.05, Math.min(0.5, 0.45 * m.hp / pw)) : 0.6;
-    let lost = 0;
-    for (const fl of armed) for (const [c, n] of Object.entries(fl.ships)) { const k = Math.round(n * frac); fl.ships[c] = n - k; lost += k; }
-    G.removeEmptyFleets(state);
+    const C = ST.Combat, fctx = fleetCtx(fleets);
+    const { b, gfl } = guardianBattle(state, fid);
+    C.aiTactics(state, b, 'D');
+    if (f.isHuman && resolver) await resolver(b, 'A'); else { C.aiTactics(state, b, 'A'); C.runAll(state, b); }
+    // Restkraft des Wächters aus seinen überlebenden Einheiten
+    const gu = b.units.filter(u => u.side === 'D'), full = gu.reduce((a, u) => a + u.hullMax + u.shieldMax, 0), left = gu.reduce((a, u) => a + Math.max(0, u.hull) + Math.max(0, u.shield), 0);
+    const report = C.applyBattle(state, b);
+    state.fleets = state.fleets.filter(x => x !== gfl && x.owner !== GUARDIAN);
+    const lost = report.losses ? (report.losses[fid] || 0) : Object.entries(b.before.A).reduce((a, [c, n]) => a + n - ((report.after.A || {})[c] || 0), 0);
+    const win = b.winner === 'A';
     const sys = state.systems[m.sysId].name;
-    if (win) { m.hp = 0; completeMission(state, 'guardian', fid, { lost }, fleetCtx(armed)); }
+    if (win) { m.hp = 0; completeMission(state, 'guardian', fid, { lost, reportId: report.id }, fctx); }
     else {
       const before = m.hp;
-      m.hp = Math.max(Math.round(m.max * 0.25), Math.round(m.hp - pw * 0.6));
-      broadcast(state, 'msgGuardianFail', { by: fid, sys, lost, dmg: Math.round((before - m.hp) / m.max * 100) }, { mission: 'guardian', sysId: m.sysId, lost });
+      m.hp = Math.max(Math.round(m.max * 0.25), Math.round(m.hp * Math.min(1, left / Math.max(1, full))));
+      broadcast(state, 'msgGuardianFail', { by: fid, sys, lost, dmg: Math.round((before - m.hp) / m.max * 100), fled: b.retreated === 'A' ? 1 : 0 }, { mission: 'guardian', sysId: m.sysId, lost, reportId: report.id });
     }
+    if (f.isHuman && progress) await progress({ type: 'report', report });
   }
 
   // ---------- Die Wahl im Archiv ----------
@@ -398,5 +471,6 @@
     CHAPTERS, SEQ, MISSIONS, CHOICES, FX, act, init, migrate, tick, onDig, check, choose, choiceFx, aiChoice, openMission, targets,
     siteAt, missionAt, standings, nextStep, known, researchBonus, shieldMult, defMult,
     PICKS, pickFx, pick, echoFor, raceWarnings, race, fleetCtx, captainOf,
+    GUARDIAN, ensureGuardian, guardianOdds, orderGuardian, guardianBattles,
   };
 })();

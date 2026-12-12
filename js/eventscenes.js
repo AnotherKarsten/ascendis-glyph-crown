@@ -1118,7 +1118,7 @@
       ship(ctx, sx, py + 30 + Math.sin(t) * 3, 2.2, o.color || '#4da3ff', 0, o.cls || 'scout', 0.7);
     },
     guardian(ctx, W, H, t, pl, o) {
-      const age = o.age == null ? 9 : o.age, won = o.kind === 'won', col = o.color || '#4da3ff';
+      const age = o.age == null ? 9 : o.age, won = o.kind === 'won', watch = o.kind === 'watch', col = o.color || '#4da3ff';
       space(ctx, W, H, t, 313, ['120,80,200', '60,40,120', '200,120,90']);
       const gx = W * 0.7, gy = H * 0.5 + Math.sin(t * 0.4) * 3;
       const dead = won ? Math.min(1, Math.max(0, (age - 3) / 1.5)) : 0;
@@ -1139,13 +1139,13 @@
       const fx = W * 0.2;
       for (let i = 0; i < 5; i++) {
         const y = H * (0.2 + i * 0.15), x = fx + (i % 2) * 30;
-        if (!won && age > 2 + i * 0.4) { const b = Math.min(1, age - 2 - i * 0.4); if (b < 1) glow(ctx, x, y, 30 * b, '255,170,90', 1 - b); else continue; }
+        if (!won && !watch && age > 2 + i * 0.4) { const b = Math.min(1, age - 2 - i * 0.4); if (b < 1) glow(ctx, x, y, 30 * b, '255,170,90', 1 - b); else continue; }
         ship(ctx, x, y + Math.sin(t + i) * 2, i === 2 ? 2.6 : 1.8, col, 0, i === 2 ? (o.cls || 'battleship') : 'cruiser', 0.5);
         // Schüsse
-        if (age > 0.8 && life > 0.1 && (t * 2 + i) % 1.4 < 0.5) { ctx.strokeStyle = `rgba(${hexRgb(col)},0.8)`; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x + 20, y); ctx.lineTo(gx - 30, gy + (i - 2) * 8); ctx.stroke(); }
+        if (!watch && age > 0.8 && life > 0.1 && (t * 2 + i) % 1.4 < 0.5) { ctx.strokeStyle = `rgba(${hexRgb(col)},0.8)`; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x + 20, y); ctx.lineTo(gx - 30, gy + (i - 2) * 8); ctx.stroke(); }
       }
       // Gegenfeuer des Wächters
-      if (life > 0.2) for (let i = 0; i < 3; i++) { const p = (t * 0.8 + i / 3) % 1; if (p < 0.4) { ctx.strokeStyle = `rgba(210,170,255,${0.9 - p * 2})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(gx - 40, gy); ctx.lineTo(fx + 20, H * (0.2 + ((i * 2 + 1) % 5) * 0.15)); ctx.stroke(); } }
+      if (life > 0.2 && !watch) for (let i = 0; i < 3; i++) { const p = (t * 0.8 + i / 3) % 1; if (p < 0.4) { ctx.strokeStyle = `rgba(210,170,255,${0.9 - p * 2})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(gx - 40, gy); ctx.lineTo(fx + 20, H * (0.2 + ((i * 2 + 1) % 5) * 0.15)); ctx.stroke(); } }
       if (won && age > 3) debris(ctx, W, H, t, 7, 10, '#3a3450', gx, gy, 90 * dead);
     },
     choice(ctx, W, H, t, pl, o) {

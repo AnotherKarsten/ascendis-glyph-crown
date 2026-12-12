@@ -1358,25 +1358,29 @@
     for (const pl of state.planets) if (pl.owner === oid && f.explored.includes(pl.systemId)) p += pl.pop * 3 + maxDef(state, pl) * 0.3;
     return p * 1.25;
   }
-  // KI entscheidet über einen Vorschlag
-  function aiConsider(state, aiId, fromId, type) {
+  // KI entscheidet über einen Vorschlag; why nennt den ausschlaggebenden Grund (für die Antwort des Gesandten)
+  function aiDecide(state, aiId, fromId, type) {
     const att = state.attitude[aiId][fromId] || 0;
     const ratio = knownStrength(state, aiId, fromId) / Math.max(1, strength(state, aiId));
     const p = faction(state, aiId).personality;
-    if (isFeud(state, aiId, fromId)) return false;
+    if (isFeud(state, aiId, fromId)) return { ok: false, why: 'feud' };
     const st = traitOf(state, aiId, 'stance');
     const stanceMod = { peaceful: 20, isolationist: type === 'alliance' ? -25 : 5, defensive: 5, aggressive: type === 'ceasefire' ? -5 : -20, xenophobic: type === 'ceasefire' ? -15 : -35 }[st] || 0;
-    let score = att + (ratio - 1) * 40 + (p === 'trader' ? 15 : 0) + stanceMod;
     // Kluge Fronten: Waffenruhe an einer Nebenfront ist willkommen, wenn ohnehin anderswo Krieg herrscht
     const me = faction(state, aiId);
     const otherWars = state.factions.filter(o => o.alive && o.id !== aiId && o.id !== fromId && me.contacts.includes(o.id) && state.diplo[aiId][o.id] === 'war').length;
-    if (type === 'ceasefire' && otherWars > 0 && me.aiFocus !== fromId) score += 30;
-    const need = { ceasefire: -10, peace: 10, alliance: 45, trade: 0 }[type];
     const cur = state.diplo[aiId][fromId];
-    if (type === 'peace' && cur === 'war') score -= 15;
-    if (type === 'alliance' && cur !== 'peace') return false;
-    return score >= need;
+    if (type === 'alliance' && cur !== 'peace') return { ok: false, why: 'peace' };
+    const parts = { att, power: (ratio - 1) * 40, trade: p === 'trader' ? 15 : 0, stance: stanceMod, front: type === 'ceasefire' && otherWars > 0 && me.aiFocus !== fromId ? 30 : 0, war: type === 'peace' && cur === 'war' ? -15 : 0 };
+    const score = Object.values(parts).reduce((a, b) => a + b, 0);
+    const need = { ceasefire: -10, peace: 10, alliance: 45, trade: 0 }[type];
+    const ok = score >= need;
+    // Ausschlaggebend: bei Zusage der stärkste Grund dafür, bei Absage der stärkste dagegen (sonst: es reicht knapp nicht)
+    const keys = Object.keys(parts).sort((a, b) => ok ? parts[b] - parts[a] : parts[a] - parts[b]);
+    const why = ok ? (parts[keys[0]] > 0 ? keys[0] : 'need') : (parts[keys[0]] < 0 ? keys[0] : 'need');
+    return { ok, why, n: Math.round(att) };
   }
+  function aiConsider(state, aiId, fromId, type) { return aiDecide(state, aiId, fromId, type).ok; }
   // Persönlichkeit eines Volks (für den Spieler leer)
   function traitOf(state, fid, k) { const f = faction(state, fid); return f.traits ? f.traits[k] : null; }
   // Erzfeindschaft: Krieg mit tiefstem Ansehen, keine Verhandlungen mehr
@@ -1388,19 +1392,19 @@
       adjustAttitude(state, to, from, -40);
       if (wasTreaty) for (const f of state.factions) if (f.id !== from && f.id !== to) adjustAttitude(state, f.id, from, -15);
       message(state, to, 'msgWarDeclared', { name: faction(state, from).name }, { other: from });
-      return { accepted: true };
+      return { accepted: true, delta: -40 };
     }
     const toF = faction(state, to);
     if (toF.isHuman) {
       state.proposals.push({ from, to, type, turn: state.turn });
       return { pending: true };
     }
-    const ok = aiConsider(state, to, from, type);
+    const d = aiDecide(state, to, from, type), ok = d.ok;
     if (ok) {
       setRelation(state, from, to, type);
       adjustAttitude(state, to, from, 10);
     } else adjustAttitude(state, to, from, -3);
-    return { accepted: ok };
+    return { accepted: ok, why: d.why, n: d.n, delta: ok ? 10 : -3 };
   }
   function answerProposal(state, idx, accept) {
     const p = state.proposals[idx]; if (!p) return;
@@ -1650,7 +1654,7 @@
     fleetArmed, ownedSystems, inRange, createFleet, addShipsToSystem, removeEmptyFleets, setDestination, etaTurns,
     splitFleet, mergeFleets, moveFleets, updateExploration, isVisible, isExplored, canAfford, reqMet, buildingOption,
     shipOption, tier, queuedTier, tierOption, tierPop, loadedOf, enqueue, dequeue, canQueueUp, queueUp, rush, rushCost, twoLanes, laneOf, lanes, laneHead, colonize, hostile, enemyArmedInSystem, invasionPossible, bombardPossible,
-    invade, bombard, damageBuildings, damaged, repairCost, repair, DAMAGE_TURNS, ebl, checkElimination, adjustAttitude, setRelation, strength, aiConsider, propose, answerProposal, message,
+    invade, bombard, damageBuildings, damaged, repairCost, repair, DAMAGE_TURNS, ebl, checkElimination, adjustAttitude, setRelation, strength, aiConsider, aiDecide, propose, answerProposal, message,
     processEconomy, recordHistory, score, checkVictory, queuedLevel,
   };
 })();

@@ -132,7 +132,10 @@
       const p = f.firstPend[0], k = p.kind, par = fsParams(s, p);
       const opts = ST.Firsts.options(s, f, p);
       const reply = UI().replyBox(T('fsAskHead'), opts.map(o => ({ action: 'first-pick', data: `data-opt="${o.opt}" ${o.can ? '' : 'disabled'}`, label: T('fs' + o.opt.toUpperCase() + '_' + k), hint: T('fsH' + o.opt.toUpperCase() + '_' + k), fx: o.fx })));
-      const steps = [fsFrame(k, T('fsSay_' + k, par), `${T('fsName_' + k)} · ${T('fsTag_' + k)}`), fsFrame(k, T('fsAsk_' + k, par), `${I('help')} ${T('fsFirst_' + k)}`) + reply];
+      // Verschleiß: Text nach der echten Ausfallgefahr, die Zahlen stehen darunter
+      const say = k === 'wear' && par.r > 0 ? 'fsSay_wearHi' : 'fsSay_' + k;
+      const stats = k === 'wear' ? `<div class="col-stats" ${UI().tip(T('fsStatTip'))}><div class="col-stat"><span class="sub">${I('repair')} ${T('fsStatWear')}</span><b class="warn">${par.w} %</b></div><div class="col-stat"><span class="sub">${I('fleet')} ${T('fsStatFail')}</span><b class="${par.r ? 'neg' : ''}">${T('fsStatFailV', { r: par.r })}</b></div></div>` : '';
+      const steps = [fsFrame(k, T(say, par), `${T('fsName_' + k)} · ${T('fsTag_' + k)}`) + stats, fsFrame(k, T('fsAsk_' + k, par), `${I('help')} ${T('fsFirst_' + k)}`) + reply];
       await UI().vmCall({ cls: 'first-call no-chr', top: T('vmIncoming'), who: T('fsName_' + k), role: T('fsRole_' + k), steps, btns: [`${I('next')} ${T('continue')}`, T('continue')], connect: true,
         onStep: st => { if (st === 0) ST.Audio.jingle('discovery', true) || ST.Audio.sfx('research'); } });
       // Ohne Antwort geschlossen: die Wahl bleibt offen und kommt in der nächsten Runde wieder (dann entscheidet die Regel)

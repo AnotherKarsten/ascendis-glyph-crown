@@ -4,9 +4,9 @@
   const UI = ST.UI;
 
   function composition(counts, state, fid) {
-    const color = state && fid != null ? state.factions[fid].color : '#9aa6bd';
+    const color = state && fid != null ? state.factions[fid].color : '#9aa6bd', grd = state && fid != null && state.factions[fid] && state.factions[fid].guardian;
     const ico = c => c === 'planet' ? `<span class="comp-ico">${ST.icon('defense')}</span>` : c === 'missile' ? `<span class="comp-ico">${ST.icon('missile')}</span>` : `<canvas class="ship-ico" width="34" height="22" data-ship="${c}" data-color="${color}"></canvas>`;
-    const rows = D.SHIP_ORDER.concat(['missile', 'planet']).filter(c => counts[c]).map(c => `<li>${ico(c)}<span class="grow">${T('s_' + c)}</span><b>${counts[c]}×</b></li>`).join('');
+    const rows = D.SHIP_ORDER.concat(['missile', 'planet']).filter(c => counts[c]).map(c => `<li>${ico(c)}<span class="grow">${grd && c === 'leviathan' ? T('grdCore') : grd ? T('grdEscort') : T('s_' + c)}</span><b>${counts[c]}×</b></li>`).join('');
     return `<ul class="comp">${rows || `<li class="muted">${T('none')}</li>`}</ul>`;
   }
   function sidePower(b, side) {
@@ -27,6 +27,20 @@
   }
 
   let lastVictory = 0;
+  // Der Wächter der Ithraner im Gefecht: Kern mit drei kreisenden Ringen (wie in seiner Szene), dreht langsamer, je mehr er abbekommt
+  function drawGuardian(ctx, x, y, t, flash, life) {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, 70); g.addColorStop(0, `rgba(170,120,255,${0.35 * life + 0.08})`); g.addColorStop(1, 'rgba(170,120,255,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, 70, 0, Math.PI * 2); ctx.fill();
+    for (let i = 0; i < 3; i++) {
+      ctx.save(); ctx.translate(x, y); ctx.rotate(t * (0.2 + i * 0.12) * (0.3 + 0.7 * life) + i);
+      ctx.strokeStyle = `rgba(190,150,255,${0.75 - i * 0.15})`; ctx.lineWidth = 4 - i;
+      const r = 40 - i * 8; ctx.beginPath(); ctx.ellipse(0, 0, r, r * (0.35 + i * 0.2), 0, 0.3, Math.PI * 2 - 0.3); ctx.stroke(); ctx.restore();
+    }
+    const m = ctx.createLinearGradient(x - 20, y - 16, x + 20, y + 16); m.addColorStop(0, '#d8d2f0'); m.addColorStop(1, '#4a4466');
+    ctx.fillStyle = m; ctx.beginPath(); ctx.moveTo(x - 24, y); ctx.lineTo(x, y - 15); ctx.lineTo(x + 24, y); ctx.lineTo(x, y + 15); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = `rgba(235,215,255,${0.5 + 0.4 * Math.sin(t * 3) * life})`; ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill();
+    if (flash > 0) { ctx.fillStyle = `rgba(255,255,255,${flash * 0.5})`; ctx.beginPath(); ctx.arc(x, y, 26, 0, Math.PI * 2); ctx.fill(); }
+  }
   function resolve(state, b, humanSide) {
     return new Promise(done => {
       if (state.settings.autoCombat) { C.runAll(state, b); done(); return; }
@@ -480,6 +494,8 @@
           const pl = state.planets[u.planetId];
           ST.Render.drawPlanet(ctx, u.x + 30, u.y, 46, pl, now / 1000);
           if (u.shield > 0) { ctx.strokeStyle = `rgba(120,200,255,${0.25 + (u.flash > 0 ? u.flash * 0.5 : 0)})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(u.x + 30, u.y, 58, 0, Math.PI * 2); ctx.stroke(); }
+        } else if (u.guardian) {
+          drawGuardian(ctx, u.x, u.y, now / 1000, u.flash || 0, Math.max(0, u.hull / u.hullMax));
         } else {
           const s = 7 + u.size * 3.4;
           ST.Render.drawShipIcon(ctx, u.x, u.y, s, color(u), u.side === 'A' ? 0 : Math.PI, u.cls, { thrust: Math.abs(u.tx - u.x) > 3 ? 1 : 0.5, t: now / 1000 });
