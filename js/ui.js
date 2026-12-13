@@ -861,11 +861,11 @@
     const sets = IT().SET_ORDER.map(set => { const ids = Object.keys(IT().RELICS).filter(id => IT().RELICS[id].set === set), full = IT().setOwned(s, 0, set);
       return `<div class="rel-set ${full ? 'full' : ''}"><div class="rel-set-head">${I(SET_ICON[set])}<b>${T('relSet_' + set)}</b></div><div class="rel-cases">${ids.map(id => relicCase(s, id, true)).join('')}</div><small class="sub">${T('relSetBonus')}: ${relFxText(IT().SETS[set].fx)}</small></div>`; }).join('');
     const echoes = it.echoes.filter(e => e.by != null).length;
-    return `<h3>${T('relTitle')}</h3><div class="rel-sets">${sets}</div><p class="sub">${T('chrEchoes', { n: echoes, m: it.echoes.length })}</p>`;
+    return `<div class="rel-sets">${sets}</div><p class="sub">${T('chrEchoes', { n: echoes, m: it.echoes.length })}</p>`;
   }
   // Nebenaufträge der Chronik: offene Aufträge und Gerüchte (im Auftragsbuch)
-  function chrSide(s) {
-    const it = s.ithran; if (!it) return '';
+  function chrSide(s, parts) {
+    const it = s.ithran; if (!it) return parts ? { tasks: '', rum: '', n: 0, rumN: 0 } : '';
     const f = s.factions[0], open = IT().openTasks(s);
     const tasks = open.map(id => {
       const t = it.tasks[id], def = IT().TASKS[id], p = taskP(s, id), [a, b] = IT().taskProgress(s, f, id);
@@ -881,6 +881,7 @@
         reward: T('rumLeft', { n: Math.max(0, IT().RUMOR_LIFE - (s.turn - r.turn)) }), rwTip: T('rumCredTip'), act: `<button class="btn small icon" data-action="story-goto" data-id="${r.sysId}" ${tip(T('tskGoto'))}>${I('star')}</button>`, cls: 'tc-rum' });
     }).join('') || `<p class="sub tc-empty">${T('chrNoRumors')}</p>`;
     const nR = it.rumors.filter(r => r.done == null && !r.expired).length;
+    if (parts) return { tasks: open.length ? tasks : '', rum, n: open.length, rumN: nR };
     return `<h3>${I('ruin')} ${T('chrTasks')}<span class="count">${open.length}</span></h3><div class="tc-list">${tasks}</div><h3>${I('help')} ${T('chrRumors')}<span class="count">${nR}</span></h3><div class="tc-list">${rum}</div>`;
   }
 
@@ -1105,44 +1106,75 @@
       onStep: () => ST.Audio.jingle('milestone', true) || ST.Audio.sfx('fanfare') });
   }
   // Übersicht: alle Kapitel, aktuelle Mission, wer was gefunden hat
+  // Reiter Geschichte: oben alle offenen Aufträge als Kärtchen, darunter Kapitel, Wettlauf und Relikte zum Aufklappen
+  function storyOpenCards(s) {
+    const st = s.story, Y = SY(), cards = [];
+    if (st.pendingChoice === 0) cards.push(taskCard({ icon: 'ruin', name: T('chTitle'), goalTxt: T('chLead'), cur: 0, goal: 1, num: '', noBar: true, cls: 'tc-story',
+      act: `<button class="btn small icon primary" data-action="story-decide" ${tip(T('chTitle'))}>${I('next')}</button>` }));
+    for (const c of st.chapters.filter(x => x.unread)) cards.push(taskCard({ icon: 'mail', name: T('loreT_' + c.n), goalTxt: `„${T('loreG_' + c.n)}“`, cur: 1, goal: 1, num: '', noBar: true, reward: `<span class="tag new-tag">${T('chrNew')}</span>`, cls: 'tc-story',
+      act: `<button class="btn small icon primary" data-action="lore" data-id="${c.n}" ${tip(T('chrRead'))}>${I('next')}</button>` }));
+    const mo = Y.openMission(s), nx = Y.nextStep(s);
+    if (mo) {
+      const m = st.missions[mo.id], sys = s.systems[m.sysId], reach = G.inRange(s, 0, sys);
+      let extra = `<button class="btn small" data-action="story-goto" data-id="${m.sysId}">${I('star')} ${T('misGoto')}</button>`, det = T('misR_' + mo.id) + (reach ? '' : '<br>' + T('misOutOfRange'));
+      if (mo.id === 'guardian' && m.hp) {
+        const mine = Math.max(0, ...s.fleets.filter(fl => fl.owner === 0 && G.fleetArmed(fl)).map(fl => G.fleetPower(s, fl)));
+        det += '<br>' + T('misStrength', { hp: fmt(m.hp), mine: fmt(mine) });
+        if (m.open != null && m.done == null && s.fleets.some(fl => fl.owner === 0 && fl.systemId === m.sysId && fl.dest == null && G.fleetArmed(fl))) {
+          const on = m.order && m.order[0] != null;
+          extra = `<button class="btn small ${on ? '' : 'primary'}" data-action="grd-toggle">${I(on ? 'close' : 'weapons')} ${T(on ? 'grdCancel' : 'grdAtk')}</button>` + extra;
+        }
+      }
+      cards.push(taskCard({ icon: 'goal', name: T('misT_' + mo.id), goalTxt: T('misD_' + mo.id, { sys: esc(sys.name) }), detail: det, cur: 0, goal: 1, num: esc(sys.name), noBar: true, extra, pin: 'mis:' + mo.id, cls: 'tc-story' }));
+    } else if (nx && st.pendingChoice !== 0) {
+      const txt = nx.kind === 'frag' ? (nx.banked ? T('chrNeedBanked') : T('chrNeedFrag')) : T('chrNeedMission', { mission: T('misT_' + nx.mission) });
+      cards.push(taskCard({ icon: 'ruin', name: T('bkNextCh'), goalTxt: txt, cur: nx.banked ? 1 : 0, goal: 1, num: '', noBar: true, cls: 'tc-story' }));
+    }
+    return cards;
+  }
   function chronicleHtml(s) {
-    const st = s.story;
-    const Y = SY(), known = st.chapters.length, nx = Y.nextStep(s);
-    let acts = '';
+    const st = s.story, Y = SY(), known = st.chapters.length;
+    const open = storyOpenCards(s), chr = chrSide(s, true);
+    const fold = UI.bookFold || (UI.bookFold = {});
+    const sec = (id, icon, label, count, body) => `<button class="bk-fold ${fold[id] ? 'on' : ''}" data-action="bk-fold" data-id="${id}">${I(icon)}<b class="grow">${label}</b><span class="count">${count}</span>${I(fold[id] ? 'up' : 'next', 'bk-fold-arr')}</button>${fold[id] ? `<div class="bk-fold-body">${body}</div>` : ''}`;
+    // Kapitel: je Akt die bekannten Kapitel und Zwischenspiele als Kärtchen, verborgene als eine Zeile
+    let chapters = '';
     for (let a = 1; a <= 3; a++) {
-      const rows = [];
+      const rows = []; let hidden = 0;
       for (let n = 1; n <= Y.CHAPTERS; n++) {
         if (Y.act(n) !== a) continue;
         const c = st.chapters.find(x => x.n === n);
-        if (c) {
-          const col = c.by != null ? s.factions[c.by].color : '#888';
-          rows.push(`<button class="chr-row known" data-action="lore" data-id="${n}"><span class="chr-n">${n}</span><span class="grow"><b>${T('loreT_' + n)}${c.unread ? ` <span class="tag new-tag">${T('chrNew')}</span>` : ''}</b><small class="sub">„${T('loreG_' + n)}“</small></span><span class="chr-by" style="--c:${col}"><span class="dot"></span>${whoName(s, c.by)}</span><span class="link">${T('chrRead')}</span></button>`);
-          rows.push(chrSideRow(s, n));
-        } else {
-          let need = '';
-          if (nx && nx.n === n) need = nx.kind === 'frag' ? (nx.banked ? T('chrNeedBanked') : T('chrNeedFrag')) : T('chrNeedMission', { mission: T('misT_' + nx.mission) });
-          else if (Y.SEQ[n - 1] !== 'f') need = T('chrNeedMissionLocked');
-          rows.push(`<div class="chr-row locked"><span class="chr-n">${n}</span><span class="grow"><b>${T('chrLocked')}</b>${need ? `<small class="sub">${need}</small>` : ''}</span>${I('lock')}</div>`);
+        if (!c) { hidden++; continue; }
+        const col = c.by != null ? s.factions[c.by].color : '#888';
+        rows.push(taskCard({ icon: 'ruin', name: T('loreT_' + n), goalTxt: `„${T('loreG_' + n)}“`, detail: T('bkFoundBy', { who: whoName(s, c.by) }), cur: 1, goal: 1, num: '', noBar: true, reward: `<span class="chr-by" style="--c:${col}"><span class="dot"></span></span>`, rwTip: T('bkFoundBy', { who: whoName(s, c.by) }), cls: 'tc-ch',
+          act: `<button class="btn small icon" data-action="lore" data-id="${n}" ${tip(T('chrRead'))}>${I('next')}</button>` }));
+        const it = s.ithran;
+        if (it) {
+          const grp = IT().SPLINTERS.filter(x => x.g === n), have = grp.filter(x => it.splinters[x.id]).length;
+          rows.push(taskCard({ icon: 'star', name: T('ilKicker', { g: n }) + (it.interludes[n] ? ': ' + T('ilT_' + n) : ''), cur: have, goal: grp.length, reward: '', cls: 'tc-il',
+            act: have ? `<button class="btn small icon" data-action="interlude" data-id="${n}" ${tip(T('chrSideRead'))}>${I('next')}</button>` : '' }));
         }
       }
-      acts += `<div class="chr-act"><h3>${T('chrAct_' + a)}${(st.trailers || {})[a] ? `<button class="btn small chr-trl" data-action="act-trailer" data-id="${a}">${I('next')} ${T('chrTrailer')}</button>` : ''}</h3>${rows.join('')}</div>`;
+      const trl = (st.trailers || {})[a] ? `<button class="btn small" data-action="act-trailer" data-id="${a}">${I('next')} ${T('chrTrailer')}</button>` : '';
+      chapters += `<div class="bk-act"><span>${T('chrAct_' + a)}</span><span class="grow"></span>${hidden ? `<span class="bk-hidden">${I('lock')} ${T('bkChHidden', { n: hidden })}</span>` : ''}${trl}</div>${rows.length ? `<div class="tc-list tc-grid">${rows.join('')}</div>` : ''}`;
     }
-    const mo = Y.openMission(s);
-    const mission = st.pendingChoice === 0 ? `<div class="why-box">${I('goal')}<div class="grow"><b>${T('chTitle')}</b><p>${T('chLead')}</p><button class="btn primary small" data-action="story-decide">${T('chTitle')}</button></div></div>`
-      : mo ? missionBox(s, mo.id) : `<p class="sub">${known >= Y.CHAPTERS ? T('chrDone') : T('chrNoMission')}</p>`;
     const rc = Y.race(s), top = rc.length ? rc[0].pts : 0;
     const stand = rc.map((x, i) => `<li class="${x.fid === 0 ? 'me' : ''}" style="--c:${s.factions[x.fid].color}"><span class="rk-n">${i + 1}</span><span class="dot"></span><b class="grow ellipsis">${whoName(s, x.fid)}</b>
       <span class="rc-v" ${tip(T('raceCh'))}>${I('ruin')}${x.ch}</span><span class="rc-v" ${tip(T('raceSpl'))}>${I('star')}${x.spl}</span><span class="rc-v" ${tip(T('raceRel'))}>${I('wonder')}${x.rel}</span><b class="rc-pts" ${tip(T('racePts'))}>${x.pts}</b>
       <i class="rc-bar" style="width:${top ? Math.round(x.pts / top * 100) : 0}%"></i></li>`).join('');
     const sitesDone = st.sites.filter(x => x.by != null).length, [o, m] = sealCount(s);
     const choice = st.choice ? `<button class="btn small" data-action="story-choice-show">${I('ruin')} ${T('chT_' + st.choice.opt)} · ${whoName(s, st.choice.by)}</button>` : '';
-    return `<div class="chronicle">
-      <div class="chr-head">${storyScene('lore', `data-kind="${Math.max(1, known)}" data-from="${o}/${m}"`)}<p class="sub">${T('chrIntro')}</p></div>
-      <div class="chr-grid"><div class="chr-acts">${acts}</div>
-      <div class="chr-side"><h3>${T('raceTitle')}</h3><ul class="chr-stand race-board">${stand || `<li class="sub">–</li>`}</ul>
-        <h3>${T('chrMissionNow')}</h3>${mission}${choice}
-        ${chrExtras(s)}
-        <p class="sub">${T('chrSites', { n: sitesDone, m: st.sites.length })} · ${T('sealedOpen', { n: o, m })}</p></div></div></div>`;
+    const myRank = rc.findIndex(x => x.fid === 0) + 1;
+    const relN = s.ithran ? Object.keys(s.ithran.relics || {}).filter(k => s.ithran.relics[k] === 0).length : 0;
+    return `<div class="bk-story">
+      <h3>${I('goal')} ${T('bkOpenStory')}<span class="count">${open.length + chr.n}</span><button class="btn small icon bk-help" ${tip(T('chrIntro'))}>${I('help')}</button></h3>
+      <div class="tc-list tc-grid">${open.join('')}${chr.tasks}</div>${chr.n ? '' : open.length ? '' : `<p class="sub tc-empty">${known >= Y.CHAPTERS ? T('chrDone') : T('chrNoMission')}</p>`}
+      ${chr.rumN ? `<h3>${I('help')} ${T('chrRumors')}<span class="count">${chr.rumN}</span></h3><div class="tc-list tc-grid">${chr.rum}</div>` : ''}
+      <div class="bk-folds">
+      ${sec('ch', 'ruin', T('bkChapters'), `${known} / ${Y.CHAPTERS}`, chapters)}
+      ${sec('race', 'rank', T('raceTitle'), myRank ? T('bkPlace', { n: myRank }) : '–', `<ul class="chr-stand race-board">${stand || `<li class="sub">–</li>`}</ul><p class="sub">${T('chrSites', { n: sitesDone, m: st.sites.length })} · ${T('sealedOpen', { n: o, m })}</p>${choice}`)}
+      ${s.ithran ? sec('rel', 'wonder', T('relTitle'), relN, chrExtras(s)) : ''}
+      </div></div>`;
   }
   function openChronicle() { return openBook('story'); }
   function showLore(plId, stage) {
@@ -3250,7 +3282,7 @@
     return `<div class="tcard ${o.done ? 'done' : ''} ${can ? 'has-det' : ''} ${o.cls || ''}" ${can ? 'data-action="tc-open"' : ''}>
       <span class="tc-ico">${I(o.done ? 'check' : o.icon)}</span>
       <b class="tc-name">${o.name}</b>
-      <span class="tc-prog"><span class="tc-bar ${o.barCls || ''}"><i style="width:${pct}%"></i></span><span class="tc-num">${o.num != null ? o.num : o.done ? '' : `${fmt(o.cur)}/${fmt(o.goal)}`}</span></span>
+      <span class="tc-prog">${o.noBar ? '' : `<span class="tc-bar ${o.barCls || ''}"><i style="width:${pct}%"></i></span>`}<span class="tc-num ${o.noBar ? 'wide' : ''}">${o.num != null ? o.num : o.done ? '' : `${fmt(o.cur)}/${fmt(o.goal)}`}</span></span>
       <span class="tc-rw" ${o.rwTip ? tip(o.rwTip) : ''}>${o.reward || ''}</span>
       <span class="tc-act">${!o.done && o.pin ? pinBtn(UI.state, o.pin) : o.act || '<span class="tc-gap"></span>'}</span>
       ${det || o.extra ? `<div class="tc-det sub"><span class="grow">${det}</span>${o.extra || ''}</div>` : ''}</div>`;
@@ -3260,9 +3292,10 @@
   const hasStory = s => !!(s.story && (s.story.briefed || s.story.chapters.length));
   function bookCounts(s) {
     const f = s.factions[0], H = ST.Home;
-    const story = (ST.Story && ST.Story.openMission(s) ? 1 : 0) + (s.story ? s.story.chapters.filter(c => c.unread).length : 0);
+    const story = (hasStory(s) ? storyOpenCards(s).length : 0)
+      + (ST.Ithran && s.ithran ? ST.Ithran.openTasks(s).length + s.ithran.rumors.filter(r => r.done == null && !r.expired).length : 0);
     const council = f.sky && H ? H.taskList(s, f).filter(t => t.done == null).length : 0;
-    const side = (ST.Ithran && s.ithran ? ST.Ithran.openTasks(s).length + s.ithran.rumors.filter(r => r.done == null && !r.expired).length : 0);
+    const side = council;
     ST.Progress.ensure(s);
     return { story, side, council, ms: s.progress.done.length, msN: ST.Progress.MILESTONES.length };
   }
@@ -3303,7 +3336,9 @@
       if (t && t.done == null) r = { icon: t.icon, name: T('htN_' + id), cur: Math.min(t.have, t.need), goal: t.need, tab: 'side' };
     } else if (k === 'it' && s.ithran && ST.Ithran.openTasks(s).includes(id)) {
       const [a, b] = ST.Ithran.taskProgress(s, f, id);
-      r = { icon: 'ruin', name: T('tsk_' + id), cur: Math.min(a, b), goal: b || 1, tab: 'side' };
+      r = { icon: 'ruin', name: T('tsk_' + id), cur: Math.min(a, b), goal: b || 1, tab: 'story' };
+    } else if (k === 'mis' && s.story && ST.Story.openMission(s) && ST.Story.openMission(s).id === id) {
+      r = { icon: 'goal', name: T('misT_' + id), cur: 0, goal: 1, tab: 'story' };
     }
     if (!r) f.pin = null;
     return r;
@@ -3311,8 +3346,8 @@
   function sideHtml(s) {
     const f = s.factions[0];
     const council = ST.HomeUI && f.sky && s.planets[f.home] && s.planets[f.home].owner === 0 ? ST.HomeUI.tasksBook(s) : '';
-    const chr = chrSide(s);
-    if (!council && !chr) return `<p class="sub bk-empty">${T('bkSideEmpty')}</p>`;
+    const chr = '';
+    if (!council) return `<p class="sub bk-empty">${T('bkSideEmpty')}</p>`;
     return `<div class="bk-grid">${council ? `<div class="bk-col book-council">${council}</div>` : ''}${chr ? `<div class="bk-col">${chr}</div>` : ''}</div>`;
   }
   function goalsHtml(s) {

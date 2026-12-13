@@ -1,4 +1,4 @@
-// Nova Imperium – feste Figuren als fein gezeichnete Vektorbilder (eigene Entwürfe).
+// Ascendis: Glyph Crown – feste Figuren als fein gezeichnete Vektorbilder (eigene Entwürfe).
 // Jede Hauptfigur hat ihr eigenes Gesicht passend zum Charakter; Kapitäne entstehen aus Bausteinen im selben Stil.
 // Zeichenfläche 200 × 230. Blinzeln, Sprechen und Atmen legt portraits.js auf das fertige Bild.
 (function () {

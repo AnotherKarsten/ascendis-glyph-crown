@@ -635,6 +635,7 @@
       case 'open-book': UI.openBook(el.dataset.tab); return;
       case 'book-tab': UI.openBook(el.dataset.tab); ST.Audio.sfx('select'); return;
       case 'book-pin': UI.togglePin(el.dataset.id); return;
+      case 'bk-fold': { const f = UI.bookFold || (UI.bookFold = {}); f[el.dataset.id] = !f[el.dataset.id]; UI.openBook('story'); ST.Audio.sfx('click'); return; }
       case 'tc-open': el.classList.toggle('open'); ST.Audio.sfx('click'); return;
       case 'dip-tab': UI.openDiplomacy(el.dataset.tab); ST.Audio.sfx('select'); return;
       case 'story-goto': { UI.closeModal(); const sy = s.systems[id]; UI.view = { type: 'system', id }; Rn.R.sel = { type: 'system', id }; Rn.centerOn(sy.x, sy.y); UI.renderSide(); paintShipIcons($('#side')); return; }

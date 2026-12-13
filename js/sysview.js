@@ -1,4 +1,4 @@
-// Nova Imperium – Systemansicht: ein Sternsystem zoomt auf der Karte groß auf (wie im Prolog) und lebt:
+// Ascendis: Glyph Crown – Systemansicht: ein Sternsystem zoomt auf der Karte groß auf (wie im Prolog) und lebt:
 // Pendelverkehr zwischen den Welten, Frachter zum Gürtel, Flotten kreisen in Formation. Rechts bleibt die Auswahl offen.
 // Ein Klick daneben, Esc oder das Mausrad zoomen zurück.
 (function () {

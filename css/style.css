@@ -2827,7 +2827,7 @@ details.tr-sec > summary::-webkit-details-marker { display: none; }
 .cost-pop .icon { width: 13px; height: 13px; }
 /* Einheitliches Aufgaben-Kärtchen: eine Zeile, Einzelheiten auf Klick */
 .tc-list { display: grid; gap: 4px; margin-bottom: 12px; }
-.tc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 10px; }
+.tc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 10px; align-items: start; }
 @media (max-width: 820px) { .tc-grid { grid-template-columns: 1fr; } }
 .tcard { display: grid; grid-template-columns: 26px minmax(0, 1fr) 78px 96px 26px; align-items: center; column-gap: 8px; min-height: 38px; padding: 4px 6px 4px 8px;
   border-radius: 8px; background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.06); }
@@ -2861,3 +2861,30 @@ details.tr-sec > summary::-webkit-details-marker { display: none; }
 .book-modal .tc-list { margin-left: 0; margin-right: 0; }
 .book-modal > .tc-list, .book-modal > .tc-grid { margin-left: 18px; margin-right: 18px; }
 .bk-col h3 .count { margin-left: auto; }
+/* Auftragsbuch: feste Fenstergröße, damit es beim Reiterwechsel nicht springt; Inhalt scrollt */
+.modal.book-modal { height: min(820px, calc(100vh - 40px)); }
+/* Reiter Geschichte: offene Aufträge oben, Rest zum Aufklappen */
+.bk-story { padding: 0 18px 18px; }
+.bk-story h3 { display: flex; align-items: center; gap: 6px; }
+.bk-story h3 .count { margin-left: auto; }
+.bk-folds { display: grid; gap: 6px; margin-top: 8px; }
+.bk-fold { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; border-radius: 8px; cursor: pointer; color: inherit; font: inherit; text-align: left;
+  background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.08); white-space: nowrap; }
+.bk-fold:hover, .bk-fold.on { border-color: rgba(255,255,255,0.2); }
+.bk-fold .i { width: 16px; height: 16px; flex: none; }
+.bk-fold b { font-size: 13px; }
+.bk-fold .bk-fold-arr { opacity: .6; }
+.bk-fold-body { padding: 6px 0 10px; }
+.bk-act { display: flex; align-items: center; justify-content: space-between; margin: 8px 0 4px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.bk-hidden { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; letter-spacing: .04em; text-transform: none; margin-left: 8px; }
+.bk-hidden .i { width: 13px; height: 13px; }
+.tcard .chr-by { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tcard .new-tag { font-size: 10px; }
+.tc-num.wide { width: 100%; text-align: right; overflow: hidden; text-overflow: ellipsis; }
+.bk-hidden { grid-column: 1 / -1; }
+.bk-story .rel-sets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+@media (max-width: 820px) { .bk-story .rel-sets { grid-template-columns: 1fr; } }
+.bk-story .rel-set { margin: 0; padding: 8px 10px; }
+.bk-story .rel-set small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bk-act { gap: 8px; min-height: 26px; }
+.tcard .chr-by .dot { width: 10px; height: 10px; }
