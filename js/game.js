@@ -1152,6 +1152,19 @@
     return state.fleets.some(f => f.systemId === sysId && hostile(state, fid, f.owner) && fleetArmed(f));
   }
   function fleetTroops(fl) { return Object.entries(fl.ships).reduce((a, [c, n]) => a + (D.SHIPS[c].troops || 0) * n, 0); }
+  // Belagerung: bewaffnete feindliche Schiffe im System (nicht ausweichend) verhindern, dass sich die Planetenabwehr wieder auflädt
+  function besieged(state, pl) {
+    return pl.owner != null && state.fleets.some(f => f.systemId === pl.systemId && f.stance !== 'evade' && hostile(state, pl.owner, f.owner) && fleetArmed(f));
+  }
+  // Was einer Invasion durch Volk fid noch fehlt (leer = möglich, sobald eine Flotte mit Truppen im System steht)
+  function invasionNeeds(state, fid, pl) {
+    const need = [];
+    if (pl.def > 0) need.push(['def', Math.ceil(pl.def)]);
+    if (pl.missiles > 0) need.push(['mis', pl.missiles]);
+    if (enemyArmedInSystem(state, fid, pl.systemId)) need.push(['ships']);
+    if (!state.fleets.some(f => f.owner === fid && f.systemId === pl.systemId && fleetTroops(f) > 0)) need.push(['troops']);
+    return need;
+  }
   function invasionPossible(state, fl, pl) {
     return fl.systemId === pl.systemId && fleetTroops(fl) > 0 && hostile(state, fl.owner, pl.owner) &&
       pl.def <= 0 && !(pl.missiles > 0) && !enemyArmedInSystem(state, fl.owner, pl.systemId);
@@ -1479,7 +1492,8 @@
       pl.morale = Math.max(0, Math.min(100, pl.morale));
       if (pl.morale < 15 && !pl.home) message(state, f.id, 'msgUnrest', { planet: pl.name });
       // Abwehr regenerieren
-      pl.def = Math.min(maxDef(state, pl), pl.def + maxDef(state, pl) * 0.25);
+      // Unter Belagerung bleibt die Abwehr unten, sonst wäre eine Invasion nie möglich
+      if (!besieged(state, pl)) pl.def = Math.min(maxDef(state, pl), pl.def + maxDef(state, pl) * 0.25);
       // Bauauftrag
       // Zwei Bauschlangen: mit Werft bauen Schiffe in einer eigenen Schlange, beide mit voller Industrie
       for (const lane of lanes(pl)) {
@@ -1653,7 +1667,7 @@
     knownStrength, foodSupply, syncStores, transportInfo, storeCap, canColonize, planetVisible, tfx, perk, hasTech, invadeStrength, visiblePlanets, planetYield, factionTotals, tradeIncome, fleetPower, fleetSpeed, fleetRange, fleetStars, nextStarXp, fleetWear, failRisk, maintenanceAt, VET_XP, sensorRange, fleetShipCount,
     fleetArmed, ownedSystems, inRange, createFleet, addShipsToSystem, removeEmptyFleets, setDestination, etaTurns,
     splitFleet, mergeFleets, moveFleets, updateExploration, isVisible, isExplored, canAfford, reqMet, buildingOption,
-    shipOption, tier, queuedTier, tierOption, tierPop, loadedOf, enqueue, dequeue, canQueueUp, queueUp, rush, rushCost, twoLanes, laneOf, lanes, laneHead, colonize, hostile, enemyArmedInSystem, invasionPossible, bombardPossible,
+    shipOption, tier, queuedTier, tierOption, tierPop, loadedOf, enqueue, dequeue, canQueueUp, queueUp, rush, rushCost, twoLanes, laneOf, lanes, laneHead, colonize, hostile, enemyArmedInSystem, besieged, invasionNeeds, invasionPossible, bombardPossible,
     invade, bombard, damageBuildings, damaged, repairCost, repair, DAMAGE_TURNS, ebl, checkElimination, adjustAttitude, setRelation, strength, aiConsider, aiDecide, propose, answerProposal, message,
     processEconomy, recordHistory, score, checkVictory, queuedLevel,
   };

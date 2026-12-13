@@ -2147,7 +2147,11 @@
       if (G.bombardPossible(s, fl, pl)) actions.push(`<button class="btn" data-action="bombard" data-fleet="${fl.id}" data-id="${pl.id}" ${tip(T('tipBombard'))}>${I('weapons')} ${T('bombard')}</button>`);
       if (G.plaguePossible(s, fl, pl)) actions.push(`<button class="btn danger" data-action="plague" data-fleet="${fl.id}" data-id="${pl.id}" ${tip(T('tipPlagueAct'))}>${I('event')} ${T('plagueAct')}</button>`);
     }
-    if (pl.owner != null && pl.owner !== 0 && G.hostile(s, 0, pl.owner) && !actions.length) html += `<p class="hint">${I('info')} ${T('invadeHint')}</p>`;
+    if (pl.owner != null && pl.owner !== 0 && G.hostile(s, 0, pl.owner) && !actions.length) {
+      const need = G.invasionNeeds(s, 0, pl);
+      const list = need.map(([k, n]) => T('invNeed_' + k, { n: fmt(n) })).join(', ');
+      html += `<p class="hint">${I('info')} ${need.length ? T('invadeNeed', { list }) : T('invadeHint')}${G.besieged(s, pl) ? ' ' + T('invSiege') : ''}</p>`;
+    }
     return html + (actions.length ? `<div class="actions">${actions.join('')}</div>` : '');
   }
 
