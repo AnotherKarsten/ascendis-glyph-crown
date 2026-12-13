@@ -165,6 +165,7 @@
       + (noRes ? `<button class="attn" data-action="open-research">${I('research')}<span>${T('noResearch')}</span></button>` : '');
     $('#idle-hint').style.display = idle || noRes ? '' : 'none';
     $('.research-stat') && $('.research-stat').classList.toggle('attn-stat', noRes);
+    fitTopbar();
   }
 
   // Kolben in der oberen Leiste: Anzahl laufender Erfindungen, Balken der weitesten
@@ -3911,6 +3912,21 @@
   }
 
   function refresh() { if (!UI.state) return; ST.Attention.invalidate(); renderTopbar(); if (ST.HomeUI) ST.HomeUI.applyMenus(UI.state); renderSide(); }
+  // Obere Leiste passend machen: erst Beiwerk ausblenden, dann auf zwei Zeilen umbrechen; nie abschneiden oder überlappen.
+  // Hängt davon ab, wie viele Menüpunkte schon da sind, darum hier statt nur per Bildschirmbreite.
+  const TB_STEPS = ['', 'tb-1', 'tb-1 tb-2', 'tb-1 tb-2 tb-3', 'tb-wrap tb-1', 'tb-wrap tb-1 tb-2', 'tb-wrap tb-1 tb-2 tb-3', 'tb-wrap tb-1 tb-2 tb-3 tb-wrap-all'];
+  function fitTopbar() {
+    const tb = $('#topbar'), rb = $('#res-bar'); if (!tb || !rb || !tb.getClientRects().length) return;
+    const over = () => rb.scrollWidth > rb.clientWidth + 1 || tb.scrollWidth > tb.clientWidth + 1;
+    for (const step of TB_STEPS) {
+      tb.classList.remove('tb-1', 'tb-2', 'tb-3', 'tb-wrap', 'tb-wrap-all');
+      if (step) tb.classList.add(...step.split(' '));
+      if (!over()) break;
+    }
+    document.documentElement.style.setProperty('--tb-h', tb.offsetHeight + 'px');
+  }
+  UI.fitTopbar = fitTopbar;
+  window.addEventListener('resize', () => { if (UI.state) fitTopbar(); });
 
   ST.UI = Object.assign(UI, {
     $, esc, toast, dismissToast, msgDetail, turnSummary, reportPlan, rewardWords, replayAct, damageBox, discoverySpecial, toggleToastHist, placeDock, renderTopbar, renderSide, refresh, openModal, closeModal, seqPromise, seqGate, seqRelease, seqClick, peekModal, unpeekModal, modalHead, openResearch, openDiplomacy,

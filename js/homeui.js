@@ -281,6 +281,7 @@
       if (open && shown[m.id] == null) shown[m.id] = s.turn;
       b.classList.toggle('guide-new', open && shown[m.id] > 1 && !(s.guide.seen && s.guide.seen[m.id]));
     }
+    ST.UI.fitTopbar && ST.UI.fitTopbar();
   }
   function markSeen(s, btn) {
     const m = s && s.guide && MENUS.find(q => btn.matches(q.btn)); if (!m) return;

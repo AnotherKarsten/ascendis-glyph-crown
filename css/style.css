@@ -240,7 +240,7 @@ body.in-game #game { display: flex; }
 .stat b { font-size: 15px; font-variant-numeric: tabular-nums; }
 .stat small { font-size: 11px; font-variant-numeric: tabular-nums; }
 .stat small:not(.pos):not(.neg) { color: var(--muted); }
-.research-stat { cursor: pointer; min-width: 0; flex: 0 1 230px; }
+.research-stat { cursor: pointer; min-width: 150px; flex: 0 1 230px; }
 .research-stat:hover { border-color: var(--line-2); }
 .research-stat .rs-name { font-size: 12px; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .research-stat .bar { width: 60px; flex: none; }
@@ -252,6 +252,16 @@ body.in-game #game { display: flex; }
 #rank-box .rk b { font-size: 12px; white-space: nowrap; color: #ffe3a0; }
 #rank-box .bar { margin: 3px 0 0; }
 .top-btns { display: flex; gap: 2px; flex: none; }
+/* Leiste passt sich an (UI.fitTopbar): Stufen blenden Beiwerk aus, tb-wrap legt Rang und Menü in eine zweite Zeile */
+#topbar.tb-1 .brand, #topbar.tb-wrap .brand { display: none; }
+#topbar.tb-2 .stat .lbl, #topbar.tb-2 .stat small, #topbar.tb-2 .stat .cr-flow { display: none; }
+#topbar.tb-3:not(.tb-wrap) #rank-box .rk, #topbar.tb-3 .research-stat .rs-name { display: none; }
+#topbar.tb-3 .research-stat { min-width: 0; flex: none; }
+#topbar.tb-wrap #rank-box .rk { display: grid; }
+#topbar.tb-wrap { flex-wrap: wrap; row-gap: 6px; }
+#topbar.tb-wrap #res-bar { flex: 1 0 100%; }
+#topbar.tb-wrap .top-btns { margin-left: auto; }
+#topbar.tb-wrap-all #res-bar { flex-wrap: wrap; row-gap: 6px; }
 .tbtn { display: inline-flex; align-items: center; gap: 6px; height: 38px; background: none; border: 1px solid transparent; padding: 0 10px; border-radius: 8px; cursor: pointer; color: var(--text); position: relative; white-space: nowrap; }
 .tbtn svg.i { width: 18px; height: 18px; color: var(--accent-2); }
 .tbtn:hover { background: rgba(255,255,255,0.06); border-color: var(--line); }
@@ -698,6 +708,7 @@ body.prolog #zoom-box { display: none !important; }
   #end-turn-box, #zoom-box { right: 346px; }
   #path-box { width: 360px; }
   .research-stat .rs-name { display: none; }
+  .research-stat { min-width: 0; flex: none; }
   #rank-box .rk { display: none; }
   .menu-cols, .rep-cols, .choice-row { grid-template-columns: 1fr; }
   .dip-grid { grid-template-columns: 1fr; }
@@ -1160,7 +1171,7 @@ button.ahead-card:hover { border-color: var(--bc); }
 /* Hinsehen: Fenster ausblenden, Karte bedienbar, Knopf holt es zurück */
 #modal-root.peek { pointer-events: none; background: none; }
 #modal-root.peek > .modal, #modal-root.peek > .modal-backdrop { display: none; }
-#modal-root .peek-back { position: fixed; left: 50%; top: 68px; transform: translateX(-50%); pointer-events: auto; z-index: 30; box-shadow: 0 6px 24px rgba(0,0,0,0.55), 0 0 0 3px rgba(110,170,255,0.25); animation: peekin .25s ease-out; }
+#modal-root .peek-back { position: fixed; left: 50%; top: calc(var(--tb-h, 54px) + 14px); transform: translateX(-50%); pointer-events: auto; z-index: 30; box-shadow: 0 6px 24px rgba(0,0,0,0.55), 0 0 0 3px rgba(110,170,255,0.25); animation: peekin .25s ease-out; }
 @keyframes peekin { from { opacity: 0; transform: translate(-50%, -12px); } }
 .split-quick { margin-left: auto; display: flex; gap: 4px; }
 /* Forschung, Runde 7: Status und Detail oben, Baum darunter mit eigener Bildlaufleiste */
@@ -1603,7 +1614,7 @@ body.turn-running #news-ticker { opacity: 0.3; }
 .nw-close { background: none; border: 0; border-left: 1px solid var(--line); color: var(--muted, #8a96b0); padding: 0 10px; cursor: pointer; }
 .nw-close:hover { color: #fff; }
 @keyframes nwRun { from { transform: translateX(0); } to { transform: translateX(-50%); } }
-@media (max-width: 1100px) { #news-ticker { right: 346px; } }
+@media (max-width: 900px) { #news-ticker { right: 346px; } }
 
 /* ---------- Finale ---------- */
 .gameover.finale { text-align: left; padding: 4px; }
@@ -2279,7 +2290,7 @@ body.turn-running #news-ticker { opacity: 0.3; }
 .ml-row.unread.imp .ml-dot { background: #ff3b3b; box-shadow: 0 0 8px #ff3b3b; }
 .ml-urg { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 5px; font-size: 10px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; line-height: 16px; background: rgba(255,59,59,0.18); color: #ff8a8a; border: 1px solid rgba(255,59,59,0.5); vertical-align: 1px; }
 /* Eingangs-Banner */
-.modal.banner { width: min(560px, calc(100vw - 32px)); align-self: start; margin-top: 70px; padding: 0; overflow: hidden; animation: mbIn 0.55s cubic-bezier(.2,1.2,.4,1); border: 1px solid rgba(255,59,59,0.45); box-shadow: 0 0 40px rgba(255,59,59,0.25), 0 20px 60px rgba(0,0,0,0.6); }
+.modal.banner { width: min(560px, calc(100vw - 32px)); align-self: start; margin-top: calc(var(--tb-h, 54px) + 16px); padding: 0; overflow: hidden; animation: mbIn 0.55s cubic-bezier(.2,1.2,.4,1); border: 1px solid rgba(255,59,59,0.45); box-shadow: 0 0 40px rgba(255,59,59,0.25), 0 20px 60px rgba(0,0,0,0.6); }
 .mail-banner { position: relative; padding: 14px 16px; }
 .mb-glow { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(255,59,59,0.16), transparent 60%); pointer-events: none; animation: livePulse 1.6s infinite; }
 .mb-top { position: relative; display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
@@ -2596,7 +2607,7 @@ body.prolog-out #topbar, body.prolog-out #side, body.prolog-out #end-turn-box { 
 /* Schmalere Bildschirme: Einführungskasten über die Knöpfe Handlungsbedarf/Zug beenden heben, damit nichts überlappt */
 @media (max-width: 1400px) { #tutorial { bottom: 74px; } }
 /* Einführung rückt nach oben, wenn sie das gezeigte Element verdecken würde */
-#tutorial.tut-up { bottom: auto; top: 70px; }
+#tutorial.tut-up { bottom: auto; top: calc(var(--tb-h, 54px) + 16px); }
 
 /* Lagebericht am Rundenende: Verluste oben, Erfolge, Routine eingeklappt; Symbole und Knöpfe in festen Spalten */
 .turn-report-modal { width: min(640px, 94vw); }
