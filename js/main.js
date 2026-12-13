@@ -290,11 +290,15 @@
     { const ch = myMsgs.filter(m => m.key === 'msgCharted' || m.key === 'msgChartedOne').slice(0, 2); for (const m of ch) UI.toast(UI.messageText(s, m), 'good', 'sensors'); }
     // Schäden: Reparatur abgeschlossen (Funken in der Planetenansicht, kurze Meldung)
     // Pfad „Nächster Schritt“: geschaffte Ziele als kurze Meldung mit Belohnung
-    for (const m of myMsgs) if (m.key === 'msgPathDone') { UI.toast(UI.messageText(s, m), 'gold', 'goal'); ST.Audio.sfx('select'); }
+    // Pfadziel erreicht: keine Kurzmeldung, die Pfad-Box unten links springt zum nächsten Ziel und leuchtet auf
+    if (myMsgs.some(m => m.key === 'msgPathDone')) ST.Audio.sfx('select');
     for (const m of myMsgs) if (m.key === 'msgRepaired' && m.planetId != null && s.planets[m.planetId].owner === 0) {
       (ST.PlanetView.pending[m.planetId] = ST.PlanetView.pending[m.planetId] || []).push(...(m.repaired || []).map(b => ({ kind: 'repair', b })));
       UI.toast(UI.messageText(s, m), 'good', 'repair');
     }
+    // Diplomatie: Beistand, Waffenhilfe und Pakte als Zeile im Lagezentrum, Knopf öffnet die Diplomatie
+    const DIP = { msgAllyJoined: 'good', msgAidJoined: 'good', msgAllyRefused: 'bad', msgAllyBroke: '', msgPactFormed: '', msgPactJoined: '', msgPactJoinedVs: 'bad', msgPactEnd: '', msgPactEndVs: 'good' };
+    for (const m of myMsgs) if (DIP[m.key] != null) UI.toast(UI.messageText(s, m), DIP[m.key], m.key.startsWith('msgPact') ? 'sword' : 'diplomacy', UI.replayAct(() => UI.openDiplomacy('peoples'), 'diplomacy'));
     for (const m of myMsgs) if (m.key === 'msgWonderBuilt') (ST.PlanetView.pending[m.planetId] = ST.PlanetView.pending[m.planetId] || []).push({ kind: 'wonder', b: 'wonder' });
     if (s.over) { UI.notes = null; await processEvents(); UI.showGameOver(); return; }
     // Verluste zuerst: Bühnenbilder (Verlust, Überfall, Schaden vor allem anderen), dann Ehrungen
@@ -347,7 +351,7 @@
     if (ST.Paper) { ST.Paper.collect(s, myMsgs, M.turnAll); if (ST.Paper.due(s, tvShown)) await ST.Paper.show(s, UI.reportPlan(s, notes, myMsgs).show); }
     await UI.turnReport(s, notes, myMsgs);
     const props = s.proposals.filter(p => p.to === 0);
-    if (props.length || UI.wantDiplo) { await UI.seqGate(); UI.wantDiplo = false; UI.openDiplomacy(); }
+    if (props.length || UI.wantDiplo) { await UI.seqGate(); UI.wantDiplo = false; UI.openDiplomacy('peoples'); }
     // Das Logbuch öffnet sich nur, wenn so eingestellt; sonst zeigt der Knopf oben die Zahl (der Lagebericht hat einen Knopf dorthin)
   }
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -444,7 +448,9 @@
     const list = [], seen = new Set();
     const add = (key, m) => { if (!seen.has(key)) { seen.add(key); list.push(m); } };
     for (const m of msgs) if (m.key === 'msgContact' && m.other != null && s.factions[m.other].alive) add('c' + m.other, { kind: 'contact', other: m.other });
-    for (const m of msgs) if (m.key === 'msgWarDeclared' && m.other != null && s.diplo[0][m.other] === 'war') add('w' + m.other, { kind: 'war', other: m.other });
+    for (const m of msgs) if (m.key === 'msgWarDeclared' && m.other != null && s.diplo[0][m.other] === 'war' && m.why !== 'pact') add('w' + m.other, { kind: 'war', other: m.other, why: m.why, ref: m.ref });
+    // Pakt gegen uns: ein Bild mit allen Mitgliedern
+    for (const m of msgs) if (m.key === 'msgPactVs' && (s.pacts || []).some(k => k.id === m.pact)) add('p' + m.pact, { kind: 'pact', pact: m.pact });
     // Alarm: nur einmal je feindlicher Flotte, die stärkste zuerst
     s.alarmed = s.alarmed || [];
     const threats = msgs.filter(m => m.key === 'msgIntelThreat' && m.fleetId != null && !s.alarmed.includes(m.fleetId) && s.fleets.some(f => f.id === m.fleetId)).sort((a, b) => (b.power || 0) - (a.power || 0));
@@ -460,6 +466,9 @@
       add('d' + m.planetId, { kind: 'damaged', planetId: m.planetId, other: d ? d.other : null, dmg: d ? d.dmg : null, lost: d ? d.lost : 0, raid: m.params });
     }
     for (const m of msgs) if ((m.key === 'msgDamaged' || m.key === 'msgDamagedPop') && m.planetId != null && s.planets[m.planetId].owner === 0 && !msgs.some(x => (x.key === 'msgBombarded' || x.key === 'msgRaidLost') && x.planetId === m.planetId) && !(UI.reportHit && UI.reportHit.has(s.planets[m.planetId].name))) add('d' + m.planetId, { kind: 'damaged', planetId: m.planetId, other: m.other, dmg: m.dmg, lost: m.lost });
+    // Bodenkampf: gewonnene Eroberung am Rundenende, feindliche Landung auf unserer Welt
+    for (const m of msgs) if (m.key === 'msgInvadeWin' && m.planetId != null && s.planets[m.planetId].owner === 0) add('cq' + m.planetId, { kind: 'conquest', planetId: m.planetId, other: m.other, att: m.att, def: m.def, lost: m.lost, rounds: m.params && m.params.n });
+    for (const m of msgs) if (m.key === 'msgGroundLanded' && m.planetId != null && s.planets[m.planetId].owner === 0 && s.planets[m.planetId].ground) add('gl' + m.planetId, { kind: 'landing', foe: true, planetId: m.planetId, other: m.other });
     for (const m of msgs) if (m.key === 'msgInvadeRepelled' && m.planetId != null && s.planets[m.planetId].owner === 0) add('r' + m.planetId, { kind: 'repelled', planetId: m.planetId, other: m.other, att: m.att, def: m.def, dmg: m.dmg });
     for (const m of msgs) if (m.key === 'msgEliminated' && m.other != null && s.factions[0].contacts.includes(m.other)) { const x = { kind: 'eliminated', other: m.other }; UI.toast(UI.messageText(s, m), '', 'sword', UI.replayAct(() => UI.showMoment(x), 'sword')); }
     // Planet ausgebaut: Städte wachsen, höhere Gebäudestufen frei
@@ -477,7 +486,7 @@
       UI.toast(src ? UI.messageText(s, src) : T('m_' + x.kind), 'gold', x.kind === 'yardup' ? 'shipyard' : x.kind === 'focusup' ? 'focus' : 'planets', UI.replayAct(() => UI.showMoment(x)));
     }
     for (let i = list.length - 1; i >= 0; i--) if (SHOW[list[i].kind]) list.splice(i, 1);
-    const PRIO = { lost: 0, damaged: 1, bombarded: 1, repelled: 2, threat: 3, war: 4, contact: 5, eliminated: 6 };
+    const PRIO = { lost: 0, damaged: 1, bombarded: 1, landing: 1, conquest: 2, repelled: 2, threat: 3, pact: 4, war: 4, contact: 5, eliminated: 6 };
     list.sort((a, b) => (PRIO[a.kind] ?? 9) - (PRIO[b.kind] ?? 9));
     for (const m of list.slice(0, 3)) { await UI.showMoment(m); if (UI.momentShown && m.planetId != null) { UI.momentShown.add(m.planetId); for (const id of m.more || []) UI.momentShown.add(id); } }
     // Beförderung: alle beförderten Flotten der Runde in einem Fenster (zählt nicht zu den drei), beim ersten Mal erklärt Kade
@@ -501,7 +510,7 @@
       UI.toast(UI.messageText(s, m), first ? 'gold' : 'good', 'shipyard', first ? UI.replayAct(() => UI.showMoment({ kind: 'launch', ships: { [m.params.ship]: 1 }, planets: [m.planetId], planetId: m.planetId }), 'shipyard') : null);
       if (first) s.launchSeen.push(m.params.ship);
     }
-    if (standalone && UI.wantDiplo) { UI.wantDiplo = false; UI.openDiplomacy(); }
+    if (standalone && UI.wantDiplo) { UI.wantDiplo = false; UI.openDiplomacy('peoples'); }
   }
 
   // ---------- Schiffssymbole in HTML zeichnen ----------
@@ -623,6 +632,11 @@
       case 'interlude': UI.showInterlude(id, true); return;
       case 'task-pay': { if (ST.Ithran.payTribute(s, 0)) { UI.closeModal(); UI.renderTopbar(); const m = s.messages.filter(x => x.fid === 0 && x.key === 'msgTaskDone').pop(); if (m) UI.showTask(m); } return; }
       case 'open-chronicle': UI.openChronicle(); return;
+      case 'open-book': UI.openBook(el.dataset.tab); return;
+      case 'book-tab': UI.openBook(el.dataset.tab); ST.Audio.sfx('select'); return;
+      case 'book-pin': UI.togglePin(el.dataset.id); return;
+      case 'tc-open': el.classList.toggle('open'); ST.Audio.sfx('click'); return;
+      case 'dip-tab': UI.openDiplomacy(el.dataset.tab); ST.Audio.sfx('select'); return;
       case 'story-goto': { UI.closeModal(); const sy = s.systems[id]; UI.view = { type: 'system', id }; Rn.R.sel = { type: 'system', id }; Rn.centerOn(sy.x, sy.y); UI.renderSide(); paintShipIcons($('#side')); return; }
       case 'vm-next': UI.vmNext && UI.vmNext(); return;
       case 'trl-next': UI.trlNext && UI.trlNext(); return;
@@ -690,19 +704,14 @@
         UI.refresh(); paintShipIcons($('#side')); processEvents(true); return;
       }
       case 'invade': {
+        // Landen: Truppen bilden einen Brückenkopf, gekämpft wird am Rundenende
         const fl = s.fleets.find(f => f.id === +el.dataset.fleet);
         if (el.dataset.close) UI.closeModal();
-        const prev = s.planets[id].owner;
         const res = fl && G.invade(s, fl, s.planets[id]);
-        if (res && !res.success) { UI.toast(T('msgInvadeFail', { planet: s.planets[id].name }), 'bad'); ST.Audio.sfx('error'); }
         UI.view = { type: 'planet', id }; UI.refresh(); paintShipIcons($('#side'));
-        if (G.checkVictory(s)) { UI.showGameOver(); return; }
-        if (res && res.success) {
-          const sy = s.systems[s.planets[id].systemId]; for (let i = 0; i < 3; i++) Rn.R.effects.push({ x: sy.x, y: sy.y, t: -i * 0.35, life: 2.4, col: '255,207,90', big: true });
-          UI.showMoment({ kind: 'conquest', planetId: id, other: prev, att: res.att, def: res.def }).then(() => showMoments(s, true)).then(() => processEvents(true));
-          return;
-        }
-        processEvents(true);
+        if (!res) { ST.Audio.sfx('error'); return; }
+        if (!res.fresh) { ST.Audio.sfx('build'); UI.toast(T('msgGroundReinforced', { planet: s.planets[id].name, n: ST.i18n.fmt(res.landed, 1) }), '', 'troops'); return; }
+        UI.showMoment({ kind: 'landing', planetId: id, other: s.planets[id].owner }).then(() => processEvents(true));
         return;
       }
       case 'bombard': {
@@ -730,7 +739,7 @@
         UI.refresh(); return;
       }
       case 'open-wartable': UI.openWarTable(); return;
-      case 'open-goals': UI.openGoals(); return;
+      case 'open-goals': UI.openBook('goals'); return;
       case 'next-idle': {
         // Der Reihe nach durch alle Planeten mit Handlungsbedarf, dringendste zuerst
         const list = ST.Attention.all(s);
@@ -853,17 +862,28 @@
         const name = s.factions[to].name;
         // Antwort des Gesandten: Satz nach Haltung des Volks, Grund und Folge stehen in der Diplomatietafel
         UI.dipReply = { to, type, war: type === 'war', ok: type === 'war' || !!r.accepted, why: r.why, n: r.n, delta: r.delta, v: 1 + Math.floor(Math.random() * 2), text: type === 'war' ? T('dipWarSaid', { name }) : r.accepted ? T('accepted', { name }) : T('declined', { name }) };
-        if (r.accepted && (type === 'peace' || type === 'alliance')) { const rep = UI.dipReply; UI.showMoment({ kind: 'treaty', other: to, type }).then(() => { UI.dipReply = rep; UI.openDiplomacy(); UI.dipReply = null; }); return; }
+        if (r.accepted && (type === 'peace' || type === 'alliance')) { const rep = UI.dipReply; UI.showMoment({ kind: 'treaty', other: to, type }).then(() => { UI.dipReply = rep; UI.openDiplomacy('peoples'); UI.dipReply = null; }); return; }
         ST.Audio.sfx(type === 'war' ? 'alarm' : r.accepted ? 'fanfare' : 'error');
-        UI.openDiplomacy(); UI.dipReply = null; return;
+        UI.openDiplomacy('peoples'); UI.dipReply = null; return;
       }
       case 'answer': {
         const p = s.proposals[+el.dataset.idx], yes = el.dataset.yes === '1';
-        G.answerProposal(s, +el.dataset.idx, yes);
-        if (p && yes && (p.type === 'peace' || p.type === 'alliance')) { UI.showMoment({ kind: 'treaty', other: p.from, type: p.type }).then(() => UI.openDiplomacy()); return; }
-        UI.openDiplomacy(); return;
+        const res = G.answerProposal(s, +el.dataset.idx, yes);
+        if (p && ['call', 'aid', 'pact'].includes(p.type)) {
+          const P = { name: s.factions[p.from].name, enemy: s.factions[p.against].name };
+          UI.toast(T(res && res.stale ? 'reqStale' : 'reqDone_' + p.type + (yes ? 'Y' : 'N') + (res && res.broke ? 'B' : ''), P), yes && res && res.ok ? 'good' : '', 'diplomacy');
+          ST.Audio.sfx(yes && res && res.ok ? (p.type === 'aid' ? 'select' : 'alarm') : 'click'); UI.refresh(); UI.openDiplomacy('peoples'); return;
+        }
+        if (p && yes && (p.type === 'peace' || p.type === 'alliance')) { UI.showMoment({ kind: 'treaty', other: p.from, type: p.type }).then(() => UI.openDiplomacy('peoples')); return; }
+        UI.openDiplomacy('peoples'); return;
       }
-      case 'open-diplomacy': UI.openDiplomacy(); return;
+      case 'open-diplomacy': UI.openDiplomacy('peoples'); return;
+      case 'echo-calm': {
+        const ml = (s.mail || []).find(x => x.id === id), rec = ml && ((s.echo && s.echo[0]) || []).find(x => x.t === ml.ref.t);
+        const c = rec && G.calm(s, 0, rec);
+        if (c) { UI.toast(T('echoCalmDone', { c }), 'good', 'credits'); ST.Audio.sfx('select'); } else ST.Audio.sfx('error');
+        UI.mailOpen(id); UI.refresh(); return;
+      }
       case 'news-go': { const sy = s.systems[id]; if (!sy) return; Rn.centerOn(sy.x, sy.y); UI.view = { type: 'system', id }; Rn.R.sel = { type: 'system', id }; UI.renderSide(); paintShipIcons($('#side')); ST.Audio.sfx('select'); return; }
       case 'news-close': { const b = $('#news-ticker'); if (b) b.classList.add('off'); return; }
       case 'moment-system': { if (el.closest('.vb-modal')) UI.peekModal(); else UI.closeModal(); const sy = s.systems[id]; Rn.centerOn(sy.x, sy.y); UI.view = { type: 'system', id }; Rn.R.sel = { type: 'system', id }; UI.renderSide(); paintShipIcons($('#side')); return; }
@@ -1075,7 +1095,7 @@
       const k = e.key.toLowerCase();
       if (e.key === 'Enter') endTurn();
       else if (k === 'f') UI.openResearch();
-      else if (k === 'd') UI.openDiplomacy();
+      else if (k === 'd') UI.openDiplomacy('peoples');
       else if (k === 'n') { UI.msgAll = false; UI.openMessages(); }
       else if (k === 's') UI.openStats();
       else if (k === 'i') UI.openEmpire();
@@ -1268,11 +1288,10 @@
       if (el.id === 'btn-end-turn') { endTurn(); return; }
       if (el.dataset.action === 'seq-continue') { UI.seqRelease(); return; }
       if (el.id === 'btn-research') { UI.openResearch(); return; }
-      if (el.id === 'btn-diplomacy') { UI.openDiplomacy(); return; }
+      if (el.id === 'btn-diplomacy') { UI.openDiplomacy('peoples'); return; }
       if (el.id === 'btn-messages') { UI.openComm(); return; }
-      if (el.id === 'btn-stats') { UI.openStats(); return; }
       if (el.id === 'btn-ships') { UI.openShipRegister(); return; }
-      if (el.id === 'btn-chronicle') { UI.openChronicle(); return; }
+      if (el.id === 'btn-chronicle') { UI.openBook(); return; }
       if (el.id === 'btn-empire') { UI.openEmpire(); return; }
       if (el.id === 'btn-menu') { UI.openMenu(); return; }
       if (el.id === 'btn-overview') { UI.view = null; Rn.R.sel = null; UI.renderSide(); paintShipIcons($('#side')); return; }

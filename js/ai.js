@@ -104,6 +104,11 @@
       f.aiLeader = f.aiFocus = known[0].o.id;
       if (state.diplo[f.id][known[0].o.id] === 'peace' && G.rand(state) < 0.03 && trait(f, 'stance', '') !== 'peaceful') G.propose(state, f.id, known[0].o.id, 'war');
     }
+    // Im Pakt: der gemeinsame Gegner ist der Hauptgegner
+    const pv = G.pactVs(state, f.id);
+    if (pv != null) f.aiLeader = f.aiFocus = pv;
+    // Nach eigenen Kriegstaten: verärgerte Nachbarn mit Geschenken beschwichtigen, wenn die Kasse es hergibt
+    for (const rec of G.echoOpen(state, f.id)) { const c = G.calmCostOf(rec); if (c >= 30 && f.credits > c * 3) G.calm(state, f.id, rec); }
     // Diplomatie
     aiDiplomacy(state, f);
 
@@ -328,7 +333,7 @@
     const enemies = state.factions.filter(o => o.alive && o.id !== f.id && f.contacts.includes(o.id) && state.diplo[f.id][o.id] === 'war');
     if (enemies.length >= 2 && G.rand(state) < 0.12) {
       const focus = enemies.find(o => o.id === f.aiFocus) || enemies.slice().sort((a, b) => G.knownStrength(state, f.id, a.id) - G.knownStrength(state, f.id, b.id))[0];
-      const other = enemies.filter(o => o !== focus && !G.isFeud(state, f.id, o.id)).sort((a, b) => G.knownStrength(state, f.id, b.id) - G.knownStrength(state, f.id, a.id))[0];
+      const other = enemies.filter(o => o !== focus && !G.isFeud(state, f.id, o.id) && !G.pactAgainst(state, o.id).some(k => k.members.includes(f.id))).sort((a, b) => G.knownStrength(state, f.id, b.id) - G.knownStrength(state, f.id, a.id))[0];
       if (other) G.propose(state, f.id, other.id, 'ceasefire');
     }
     for (const o of state.factions) {
@@ -341,6 +346,8 @@
       const st = trait(f, 'stance', f.personality === 'aggressive' ? 'aggressive' : 'defensive');
       const hawk = st === 'aggressive' || st === 'xenophobic';
       if (G.isFeud(state, f.id, o.id)) continue;
+      // Solange der Pakt hält, keine Verhandlungen mit dem gemeinsamen Gegner
+      if (G.pactAgainst(state, o.id).some(k => k.members.includes(f.id))) continue;
       if (rel === 'war' && (theirS > myS * 1.3 || att > 10 || (st === 'peaceful' && att > -20)) && !hawk) G.propose(state, f.id, o.id, 'ceasefire');
       else if (rel === 'ceasefire' && att > (st === 'peaceful' ? -15 : -5) && st !== 'xenophobic') G.propose(state, f.id, o.id, 'peace');
       else if (rel === 'peace' && att > (st === 'isolationist' ? 70 : 40) && st !== 'xenophobic') G.propose(state, f.id, o.id, 'alliance');
@@ -395,17 +402,7 @@
     }
 
     // Militär: an Invasion vor Ort denken
-    for (const fl of state.fleets.filter(x => x.owner === f.id && x.systemId != null)) {
-      const sys = state.systems[fl.systemId];
-      for (const pid of sys.planets) {
-        const pl = state.planets[pid];
-        // nur landen, wenn die Truppen sicher reichen
-        if (G.invasionPossible(state, fl, pl) && G.invadeStrength(state, fl) > G.planetTroops(state, pl) * 1.05) {
-          const res = G.invade(state, fl, pl);
-          if (res) break;
-        }
-      }
-    }
+    for (const sysId of new Set(state.fleets.filter(x => x.owner === f.id && x.systemId != null).map(x => x.systemId))) afterBattle(state, f, sysId);
     G.removeEmptyFleets(state);
 
     const military = state.fleets.filter(x => x.owner === f.id && G.fleetArmed(x));
@@ -519,6 +516,17 @@
       G.setDestination(state, mainNow, best.systemId);
     }
   }
+  // Landen, wenn die Siegchance im Bodenkampf gut ist (gleiche Regel wie für den Spieler, gleiche Anzeige)
+  function afterBattle(state, f, sysId) {
+    if (!f || f.isHuman || !f.alive) return;
+    for (const pid of state.systems[sysId].planets) {
+      const pl = state.planets[pid];
+      for (const fl of state.fleets.filter(x => x.owner === f.id && x.systemId === sysId)) {
+        if (!G.invasionPossible(state, fl, pl)) continue;
+        if (G.groundChance(state, pl, f.id, G.invadeStrength(state, fl)) >= 0.6) G.invade(state, fl, pl);
+      }
+    }
+  }
   // Geschätzte Gegenwehr eines Planeten: Abwehr, Raketen und sichtbare Flotten im System
   function estimateDefense(state, f, pl) {
     const fleets = state.fleets.filter(fl => fl.systemId === pl.systemId && G.hostile(state, f.id, fl.owner) && G.isVisible(state, f.id, fl)).reduce((s, fl) => s + G.fleetPower(state, fl), 0);
@@ -573,5 +581,5 @@
     if (cur && worth(cur)) return;
     f.invFocus = worth(order[0]) ? order[0].key : null;
   }
-  ST.AI = { takeTurn, chooseInventionFocus };
+  ST.AI = { takeTurn, chooseInventionFocus, afterBattle };
 })();

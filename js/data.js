@@ -184,6 +184,8 @@ ST.DATA = (function () {
   const TIER_ROOM = 0.1;      // +10 % Platz je Stufe über Siedlung
   // Kolonieschiff-Ladung: leicht = 1 Mio. Siedler; voll = 2 Mio. Siedler + Startvorrat, aber langsamer
   const COLONY_LOAD = { light: { pop: 1, ore: 0, crystal: 0, speed: 1 }, full: { pop: 2, ore: 60, crystal: 20, speed: 0.7 } };
+  // Bodenkampf: Verlust je Runde (Anteil der gegnerischen Stärke), Abschlag ohne Versorgung, Einwohner je Truppe, Ertrag während der Kämpfe
+  const GROUND = { lossMin: 0.15, lossMax: 0.55, cutOff: 0.3, popPerTroop: 0.2, prodCut: 0.5 };
   const TRANSIT_TURNS = 3;    // Materiallieferung an Welten ohne Raumhafen
   const PLANET_HIT = 40;      // je so viele Trefferpunkte durch den Schild wird ein Gebäude beschädigt
 
@@ -265,7 +267,7 @@ ST.DATA = (function () {
 
   return {
     PLANET_TYPES, PLANET_TYPE_WEIGHTS, STAR_TYPES, NEUTRON_SHARE, BUILDINGS, BUILDING_ORDER, PROJECTS, MISSILE, TERRAFORM, MAX_SIZE,
-    WONDERS, WONDER_FX, PERKS, TECHS, TECH_REQ, DISCOVERY_CHANCE, TECH_BRANCHES, TECH_MAX, techCost, SHIPS, SHIP_ORDER, yardLevel, yardBonus, TIER_MAX, TIERS, tierCap, TIER_ROOM, COLONY_LOAD, TRANSIT_TURNS, PLANET_HIT, WING, wingAtk, ORDERS, ALLOUT, TRAITS, FOCUS, FOCUS_STEPS, FOCUS_ORDER, STRATEGY_FOCUS,
+    WONDERS, WONDER_FX, PERKS, TECHS, TECH_REQ, DISCOVERY_CHANCE, TECH_BRANCHES, TECH_MAX, techCost, SHIPS, SHIP_ORDER, yardLevel, yardBonus, TIER_MAX, TIERS, tierCap, TIER_ROOM, COLONY_LOAD, GROUND, TRANSIT_TURNS, PLANET_HIT, WING, wingAtk, ORDERS, ALLOUT, TRAITS, FOCUS, FOCUS_STEPS, FOCUS_ORDER, STRATEGY_FOCUS,
     FORMATIONS, PRIORITIES,
     FACTIONS, PLAYER_COLORS, SYLLABLES_A, SYLLABLES_B, SYLLABLES_C, MAP_SIZES,
   };

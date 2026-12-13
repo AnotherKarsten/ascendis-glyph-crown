@@ -623,7 +623,9 @@
     const b = k => (buildingOverride && buildingOverride[k] != null ? buildingOverride[k] : ebl(pl, k));
     const m = techMult(state, pl.owner);
     const moraleMult = pl.morale < 30 ? 0.5 : pl.morale < 60 ? 0.85 : 1;
-    const w = pl.pop * moraleMult;
+    // Bodenkampf auf dem Planeten: alles läuft nur halb
+    const war = pl.ground ? D.GROUND.prodCut : 1;
+    const w = pl.pop * moraleMult * war;
     const done = pl.done || {};
     const food = w * a.farm * 3 * t.food * m.yield * (1 + 0.2 * b('farm') + 0.06 * lvl(f, 'bio') + 0.05 * b('genelab') + (b('weather') ? 0.3 : 0) + (done.paradise ? 0.5 : 0) + perk(f, 'food', state)) * (done.ecumenopolis ? 0.8 : 1);
     const rich = pl.rich > 0 ? 2 : pl.rich < 0 ? 0.5 : 1, richInd = pl.rich > 0 ? 1.25 : pl.rich < 0 ? 0.8 : 1;
@@ -635,7 +637,7 @@
     // Gebäude-, Technik- und Wunderboni addieren sich je Ertragsart
     const industry = (2 + w * a.industry * 2.5 * (1 + 0.25 * b('factory') + wonderFx(state, pl.owner, 'industry') + 0.06 * lvl(f, 'construct') + (done.dyson ? 0.5 : 0) + perk(f, 'industry', state))) * rk * richInd;
     const research = w * a.research * 3 * (1 + 0.25 * b('lab') + wonderFx(state, pl.owner, 'research') + (ST.Story ? ST.Story.researchBonus(state, f) : 0) + 0.1 * b('academy') + (done.dyson ? 0.25 : 0) + perk(f, 'research', state)) * rk;
-    const credits = pl.pop * f.taxRate * 3 * (1 + 0.2 * b('spaceport')) * (1 + wonderFx(state, pl.owner, 'credits') + focusFx(state, f, 'credits'));
+    const credits = pl.pop * war * f.taxRate * 3 * (1 + 0.2 * b('spaceport')) * (1 + wonderFx(state, pl.owner, 'credits') + focusFx(state, f, 'credits'));
     // Schwierigkeit: KI-Völker wirtschaften etwas schwächer oder stärker
     const dk = f.isHuman ? 1 : ({ easy: 0.85, normal: 1, hard: 1.15, brutal: 1.35 }[state.settings.difficulty] || 1);
     // Quarantäne (Seuchen-Ereignis) oder Bohrarbeiten (Erzader-Ereignis) halbieren die Industrie
@@ -775,6 +777,8 @@
       if (k <= 0) continue;
       // Voll beladene Kolonieschiffe gehen zuerst mit
       if (c === 'colony' && loadedOf(fl) > 0) { const lk = Math.min(k, loadedOf(fl)); fl.loaded -= lk; newFl.loaded = lk; }
+      // Landungsschiffe ohne Truppen an Bord gehen ebenfalls zuerst mit
+      const sk = Math.min(k, spentOf(fl, c)); if (sk > 0) { fl.spent[c] -= sk; newFl.spent = newFl.spent || {}; newFl.spent[c] = sk; }
       fl.ships[c] -= k; if (!fl.ships[c]) delete fl.ships[c];
       newFl.ships[c] = k;
     }
@@ -792,6 +796,7 @@
       main.xp = ((main.xp || 0) * nm + (o.xp || 0) * no) / tot;
       main.wear = ((main.wear || 0) * nm + (o.wear || 0) * no) / tot;
       if (loadedOf(o) > 0) main.loaded = loadedOf(main) + loadedOf(o);
+      for (const c of Object.keys(o.spent || {})) { const k = spentOf(o, c); if (k > 0) { main.spent = main.spent || {}; main.spent[c] = spentOf(main, c) + k; } }
       for (const [c, n] of Object.entries(o.ships)) main.ships[c] = (main.ships[c] || 0) + n;
       o.ships = {};
     }
@@ -951,6 +956,8 @@
   }
   // Voll beladene Kolonieschiffe einer Flotte
   const loadedOf = fl => Math.min((fl && fl.loaded) || 0, (fl && fl.ships.colony) || 0);
+  // Landungsschiffe, die ihre Truppen schon abgesetzt haben (füllen sich an einer eigenen Welt wieder auf)
+  const spentOf = (fl, c) => Math.min((fl && fl.spent && fl.spent[c]) || 0, (fl && fl.ships[c]) || 0);
   function queuedLevel(pl, bId) {
     return bl(pl, bId) + pl.queue.filter(q => q.kind === 'building' && q.id === bId).length;
   }
@@ -975,13 +982,15 @@
     const pm = (1 - cut) * patentMult(state, f, 'ship', cls);
     const cost = { ind: Math.round(s.ind * pm), ore: Math.round(s.ore * pm) + (ld ? ld.ore : 0), crystal: Math.round(s.crystal * pm) + (ld ? ld.crystal : 0) };
     // Siedler kommen von der Bauwelt: dort muss mindestens 1 Mio. bleiben
-    const popNeed = ld ? ld.pop + 1 : 0, popShort = ld ? pl.pop < popNeed : false;
+    // Truppen ebenso: jede Bodentruppe ist ein Teil der Bevölkerung (Transporter 1 Mio.)
+    const crew = ld ? ld.pop : troopPop(cls);
+    const popNeed = crew ? crew + 1 : 0, popShort = crew ? pl.pop < popNeed : false;
     const forgeOk = !s.forge || bl(pl, 'forge') > 0;
     const yardNeed = D.yardLevel(cls), yardOk = bl(pl, 'shipyard') >= yardNeed;
     // Ruhiger Aufbau: ein Kolonieschiff nach dem anderen, und erst wenn die jüngste Kolonie gewachsen ist
     const colonyWait = cls === 'colony' && ST.Home ? ST.Home.colonyWait(state, f, pl) : null;
     return { id: cls, cost, reqOk: reqMet(f, s.req) && invented(f, 'ship', cls) && yardOk && forgeOk && !colonyWait && !popShort, req: s.req, affordable: canAfford(f, cost), forgeMissing: !forgeOk,
-      yardNeed, yardMissing: bl(pl, 'shipyard') > 0 && !yardOk, colonyWait, load: ld ? (load === 'full' ? 'full' : 'light') : null, settlers: ld ? ld.pop : 0, popNeed, popShort };
+      yardNeed, yardMissing: bl(pl, 'shipyard') > 0 && !yardOk, colonyWait, load: ld ? (load === 'full' ? 'full' : 'light') : null, settlers: crew, popNeed, popShort };
   }
   function enqueue(state, pl, kind, id, load) {
     const f = faction(state, pl.owner);
@@ -1025,7 +1034,7 @@
     const wait = payMaterials(state, f, pl, opt.cost);
     pl.queue.push({ kind, id, level: opt.target, progress: 0, cost: opt.cost, wait: wait ? D.TRANSIT_TURNS : 0 });
     // Siedler steigen gleich ein und fehlen der Bauwelt (beim Abbruch kehren sie zurück)
-    if (opt.settlers) { const q = pl.queue[pl.queue.length - 1]; q.load = opt.load; q.settlers = opt.settlers; pl.pop = Math.max(0.5, pl.pop - opt.settlers); }
+    if (opt.settlers) { const q = pl.queue[pl.queue.length - 1]; if (opt.load) q.load = opt.load; q.settlers = opt.settlers; pl.pop = Math.max(0.5, pl.pop - opt.settlers); }
     if (kind === 'ship' && ST.Home) ST.Home.useSeedPlan(f, id);
     return true;
   }
@@ -1151,7 +1160,8 @@
   function enemyArmedInSystem(state, fid, sysId) {
     return state.fleets.some(f => f.systemId === sysId && hostile(state, fid, f.owner) && fleetArmed(f));
   }
-  function fleetTroops(fl) { return Object.entries(fl.ships).reduce((a, [c, n]) => a + (D.SHIPS[c].troops || 0) * n, 0); }
+  function fleetTroops(fl) { return Object.entries(fl.ships).reduce((a, [c, n]) => a + (D.SHIPS[c].troops || 0) * (n - spentOf(fl, c)), 0); }
+  const troopPop = cls => (D.SHIPS[cls].troops || 0) * D.GROUND.popPerTroop;
   // Belagerung: bewaffnete feindliche Schiffe im System (nicht ausweichend) verhindern, dass sich die Planetenabwehr wieder auflädt
   function besieged(state, pl) {
     return pl.owner != null && state.fleets.some(f => f.systemId === pl.systemId && f.stance !== 'evade' && hostile(state, pl.owner, f.owner) && fleetArmed(f));
@@ -1167,44 +1177,132 @@
   }
   function invasionPossible(state, fl, pl) {
     return fl.systemId === pl.systemId && fleetTroops(fl) > 0 && hostile(state, fl.owner, pl.owner) &&
-      pl.def <= 0 && !(pl.missiles > 0) && !enemyArmedInSystem(state, fl.owner, pl.systemId);
+      pl.def <= 0 && !(pl.missiles > 0) && !enemyArmedInSystem(state, fl.owner, pl.systemId) && !(pl.ground && pl.ground.owner !== fl.owner);
   }
   function bombardPossible(state, fl, pl) {
     return fl.systemId === pl.systemId && fleetArmed(fl) && hostile(state, fl.owner, pl.owner) &&
       pl.def <= 0 && !(pl.missiles > 0) && !enemyArmedInSystem(state, fl.owner, pl.systemId);
   }
-  function invadeStrength(state, fl) { const f = faction(state, fl.owner); return fleetTroops(fl) * techMult(state, fl.owner).atk * (1 + 0.05 * lvl(f, 'psi')) * (1 + tfx(f, 'troops') + perk(f, 'troops', state)); }
+  function troopMult(state, fid) { const f = faction(state, fid); return techMult(state, fid).atk * (1 + 0.05 * lvl(f, 'psi')) * (1 + tfx(f, 'troops') + perk(f, 'troops', state)); }
+  function invadeStrength(state, fl) { return fleetTroops(fl) * troopMult(state, fl.owner); }
+  // ---------- Bodenkampf: Brückenkopf über mehrere Runden ----------
+  // Landen setzt die Truppen ab (Transporter gehen mit hinunter, Landungsschiffe bleiben leer im Orbit).
+  // Am Rundenende kämpfen beide Seiten: jede verliert 15–55 % der gegnerischen Stärke. Nachschub landet automatisch.
+  // Ohne eigene Kriegsschiffe im System (Versorgung abgeschnitten) verlieren die Truppen zusätzlich 30 % je Runde.
+  function groundDefense(state, pl) { return Math.max(0, planetTroops(state, pl) - (pl.hurt || 0)); }
+  function groundSupplied(state, pl, fid) {
+    return state.fleets.some(f => f.owner === fid && f.systemId === pl.systemId && fleetArmed(f)) && !enemyArmedInSystem(state, fid, pl.systemId);
+  }
+  // Siegchance per Simulation mit festem Zufall (gleiches Bild bei jedem Aufruf); extra = zusätzliche Truppen, die landen würden
+  function groundChance(state, pl, fid, extra) {
+    const G0 = D.GROUND, att0 = (pl.ground && pl.ground.owner === fid ? pl.ground.troops : 0) + (extra || 0), def0 = groundDefense(state, pl);
+    if (att0 <= 0) return 0; if (def0 <= 0) return 1;
+    const cut = groundSupplied(state, pl, fid) ? 0 : G0.cutOff;
+    let seed = 12345, wins = 0; const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let k = 0; k < 120; k++) {
+      let a = att0, d = def0;
+      for (let i = 0; i < 12 && a > 0.05 && d > 0; i++) {
+        const la = d * (G0.lossMin + r() * (G0.lossMax - G0.lossMin)) + a * cut, ld = a * (G0.lossMin + r() * (G0.lossMax - G0.lossMin));
+        a -= la; d -= ld;
+      }
+      if (d <= 0 && a > 0.05) wins++;
+    }
+    return wins / 120;
+  }
+  // Truppen einer Flotte absetzen; gibt die gelandete Stärke zurück
+  function landTroops(state, fl, pl) {
+    const n = invadeStrength(state, fl);
+    for (const c of Object.keys(fl.ships)) {
+      if (!D.SHIPS[c].troops) continue;
+      if (D.SHIPS[c].consumed) delete fl.ships[c];
+      else { fl.spent = fl.spent || {}; fl.spent[c] = fl.ships[c]; }
+    }
+    removeEmptyFleets(state);
+    const g = pl.ground || (pl.ground = { owner: fl.owner, troops: 0, landed: 0, lostA: 0, lostD: 0, rounds: 0, t: state.turn, def0: groundDefense(state, pl) });
+    g.troops += n; g.landed += n;
+    return n;
+  }
   function invade(state, fl, pl) {
     if (!invasionPossible(state, fl, pl)) return null;
-    const att = invadeStrength(state, fl);
-    const defTroops = planetTroops(state, pl);
-    const prevOwner = pl.owner;
-    // Transporter landen mit, Landungsschiffe und Leviathane setzen nur ihre Truppen ab
-    for (const c of Object.keys(fl.ships)) if (D.SHIPS[c].consumed) delete fl.ships[c];
-    removeEmptyFleets(state);
-    let result;
-    if (att > defTroops) {
-      focusDirty(state); pl.owner = fl.owner; pl.pop = Math.max(0.5, pl.pop * 0.7); pl.morale = 25; pl.queue = []; pl.def = 0; pl.missiles = 0;
-      if (pl.buildings.barracks) pl.buildings.barracks = Math.max(0, pl.buildings.barracks - 1);
-      pl.home = false;
-      // Kriegsschäden: der neue Besitzer übernimmt eine angeschlagene Welt
-      pl.dmg = {}; damageBuildings(state, pl, 2);
-      result = { success: true, att, def: defTroops };
-      if (fl.owner === 0 && state.stats) state.stats.conquered++;
-      message(state, fl.owner, 'msgInvadeWin', { planet: pl.name }, { planetId: pl.id, other: prevOwner });
-      message(state, prevOwner, 'msgPlanetLost', { planet: pl.name, by: faction(state, fl.owner).name }, { planetId: pl.id, other: fl.owner });
-      adjustAttitude(state, prevOwner, fl.owner, -25);
-      checkElimination(state, prevOwner);
-    } else {
-      pl.pop = Math.max(0.3, pl.pop - att / 0.5 * 0.3);
-      // Bodenkämpfe beschädigen ein Gebäude, bevorzugt die Kaserne
-      const dmg = damageBuildings(state, pl, 1, ['barracks']);
-      result = { success: false, att, def: defTroops, dmg };
-      message(state, fl.owner, 'msgInvadeFail', { planet: pl.name });
-      message(state, prevOwner, 'msgInvadeRepelled', { planet: pl.name }, { planetId: pl.id, other: fl.owner, att: +att.toFixed(1), def: +defTroops.toFixed(1), dmg: result.dmg });
+    const fresh = !pl.ground;
+    const n = landTroops(state, fl, pl);
+    const chance = groundChance(state, pl, fl.owner);
+    if (fresh) {
+      message(state, fl.owner, 'msgGroundLandedOwn', { planet: pl.name, n: +n.toFixed(1), d: +groundDefense(state, pl).toFixed(1), c: Math.round(chance * 100) }, { planetId: pl.id, other: pl.owner });
+      message(state, pl.owner, 'msgGroundLanded', { planet: pl.name, by: faction(state, fl.owner).name, n: +n.toFixed(1), d: +groundDefense(state, pl).toFixed(1) }, { planetId: pl.id, other: fl.owner, att: +n.toFixed(1), def: +groundDefense(state, pl).toFixed(1) });
     }
-    updateExploration(state, faction(state, fl.owner));
-    return result;
+    return { landed: n, chance, troops: pl.ground.troops, def: groundDefense(state, pl), fresh };
+  }
+  function conquer(state, pl, fid, g) {
+    const prevOwner = pl.owner;
+    focusDirty(state); pl.owner = fid; pl.pop = Math.max(0.5, pl.pop * 0.85); pl.morale = 25; pl.queue = []; pl.def = 0; pl.missiles = 0; pl.hurt = 0;
+    // Überlebende Truppen bleiben und zählen als Einwohner
+    const settle = Math.max(0, g.troops) / troopMult(state, fid) * D.GROUND.popPerTroop;
+    pl.pop += settle;
+    if (pl.buildings.barracks) pl.buildings.barracks = Math.max(0, pl.buildings.barracks - 1);
+    pl.home = false;
+    // Kriegsschäden: der neue Besitzer übernimmt eine angeschlagene Welt
+    pl.dmg = {}; damageBuildings(state, pl, 2);
+    delete pl.ground;
+    if (fid === 0 && state.stats) state.stats.conquered++;
+    message(state, fid, 'msgInvadeWin', { planet: pl.name, n: g.rounds, s: +settle.toFixed(1) }, { planetId: pl.id, other: prevOwner, att: +g.landed.toFixed(1), def: +g.def0.toFixed(1), lost: +g.lostA.toFixed(1) });
+    message(state, prevOwner, 'msgPlanetLost', { planet: pl.name, by: faction(state, fid).name }, { planetId: pl.id, other: fid });
+    adjustAttitude(state, prevOwner, fid, -25);
+    deed(state, fid, 'conquest', prevOwner, pl.systemId, pl.name);
+    checkElimination(state, prevOwner);
+    updateExploration(state, faction(state, fid));
+  }
+  // Am Rundenende: Nachschub landen, eine Runde Bodenkampf, leere Landungsschiffe auffüllen, Garnisonen erholen sich
+  function groundTick(state) {
+    const G0 = D.GROUND;
+    for (const pl of state.planets) {
+      const g = pl.ground;
+      if (!g) {
+        if (pl.hurt > 0) pl.hurt = Math.max(0, pl.hurt - Math.max(1, planetTroops(state, pl) * 0.2));
+        continue;
+      }
+      if (pl.owner == null || !hostile(state, g.owner, pl.owner) || !faction(state, g.owner).alive) {
+        message(state, g.owner, 'msgGroundEnded', { planet: pl.name }, { planetId: pl.id });
+        delete pl.ground; continue;
+      }
+      // Nachschub: Truppen eigener Flotten im System landen von selbst
+      for (const fl of state.fleets.filter(f => f.owner === g.owner && f.systemId === pl.systemId && fleetTroops(f) > 0)) {
+        if (invasionPossible(state, fl, pl)) { const n = landTroops(state, fl, pl); message(state, g.owner, 'msgGroundReinforced', { planet: pl.name, n: +n.toFixed(1) }, { planetId: pl.id }); }
+      }
+      const supplied = groundSupplied(state, pl, g.owner);
+      const att = g.troops, def = groundDefense(state, pl);
+      const la = def * (G0.lossMin + rand(state) * (G0.lossMax - G0.lossMin)) + (supplied ? 0 : att * G0.cutOff);
+      const ld = Math.min(def, att * (G0.lossMin + rand(state) * (G0.lossMax - G0.lossMin)));
+      g.troops = Math.max(0, att - la); g.lostA += Math.min(att, la); g.lostD += ld; g.rounds++;
+      pl.hurt = (pl.hurt || 0) + ld;
+      // Kämpfe in den Städten kosten auch Zivilisten und drücken die Stimmung
+      pl.pop = Math.max(0.5, pl.pop - ld * G0.popPerTroop * 0.5);
+      pl.morale = Math.max(0, pl.morale - 4);
+      g.supplied = supplied;
+      if (groundDefense(state, pl) <= 0.05 && g.troops > 0.05) { conquer(state, pl, g.owner, g); continue; }
+      if (g.troops <= 0.05) {
+        const dmg = damageBuildings(state, pl, 1, ['barracks']);
+        delete pl.ground;
+        message(state, g.owner, 'msgInvadeFail', { planet: pl.name, n: g.rounds }, { planetId: pl.id, other: pl.owner });
+        message(state, pl.owner, 'msgInvadeRepelled', { planet: pl.name }, { planetId: pl.id, other: g.owner, att: +g.landed.toFixed(1), def: +g.def0.toFixed(1), dmg });
+        continue;
+      }
+      const c = Math.round(groundChance(state, pl, g.owner) * 100);
+      message(state, g.owner, supplied ? 'msgGroundRound' : 'msgGroundCut', { planet: pl.name, a: +g.troops.toFixed(1), d: +groundDefense(state, pl).toFixed(1), c }, { planetId: pl.id });
+      message(state, pl.owner, 'msgGroundRoundDef', { planet: pl.name, a: +g.troops.toFixed(1), d: +groundDefense(state, pl).toFixed(1) }, { planetId: pl.id, other: g.owner });
+    }
+    // Leere Landungsschiffe nehmen an einer eigenen Welt neue Truppen an Bord (kostet dort Einwohner)
+    for (const fl of state.fleets) {
+      if (!fl.spent || fl.systemId == null) continue;
+      const home = state.systems[fl.systemId].planets.map(id => state.planets[id]).filter(p => p.owner === fl.owner).sort((a, b) => b.pop - a.pop)[0];
+      if (!home) continue;
+      for (const c of Object.keys(fl.spent)) {
+        let k = spentOf(fl, c);
+        while (k > 0 && home.pop - troopPop(c) >= 1) { home.pop -= troopPop(c); k--; }
+        fl.spent[c] = k; if (!k) delete fl.spent[c];
+      }
+      if (!Object.keys(fl.spent).length) delete fl.spent;
+    }
   }
   // Seuchenangriff mit einem Sporenschiff: kostet Bevölkerung und Moral, stoppt Wachstum
   function plaguePossible(state, fl, pl) {
@@ -1220,7 +1318,8 @@
     pl.pop = Math.max(0.3, pl.pop - lost);
     pl.morale = Math.max(0, pl.morale - 20);
     pl.plague = vac ? 2 : 4;
-    for (const f of state.factions) if (f.id !== fl.owner) adjustAttitude(state, f.id, fl.owner, f.id === pl.owner ? -35 : -12);
+    adjustAttitude(state, pl.owner, fl.owner, -35);
+    deed(state, fl.owner, 'plague', pl.owner, pl.systemId, pl.name);
     message(state, pl.owner, 'msgPlagued', { planet: pl.name, by: faction(state, fl.owner).name }, { planetId: pl.id });
     message(state, fl.owner, 'msgPlagueDone', { planet: pl.name, n: Math.round(lost * 10) / 10 });
     return { lost };
@@ -1315,7 +1414,8 @@
     if (bs.length) { hit = pick(state, bs); pl.buildings[hit]--; focusDirty(state); if (pl.dmg && !pl.buildings[hit]) delete pl.dmg[hit]; }
     const dmg = damageBuildings(state, pl, 2);
     pl.morale = Math.max(0, pl.morale - 20);
-    for (const f of state.factions) if (f.id !== fl.owner) adjustAttitude(state, f.id, fl.owner, f.id === pl.owner ? -30 : -10);
+    adjustAttitude(state, pl.owner, fl.owner, -30);
+    deed(state, fl.owner, 'bombard', pl.owner, pl.systemId, pl.name);
     message(state, pl.owner, 'msgBombarded', { planet: pl.name, by: faction(state, fl.owner).name }, { planetId: pl.id, other: fl.owner, lost: +lost.toFixed(1), hit, dmg });
     message(state, fl.owner, 'msgBombardDone', { planet: pl.name });
     return { lost, hit, dmg };
@@ -1377,6 +1477,8 @@
     const ratio = knownStrength(state, aiId, fromId) / Math.max(1, strength(state, aiId));
     const p = faction(state, aiId).personality;
     if (isFeud(state, aiId, fromId)) return { ok: false, why: 'feud' };
+    // Wer in einem Pakt gegen den Anfragenden steht, verhandelt nicht, solange der Pakt hält
+    if (type !== 'trade' && pactAgainst(state, fromId).some(k => k.members.includes(aiId))) return { ok: false, why: 'pact' };
     const st = traitOf(state, aiId, 'stance');
     const stanceMod = { peaceful: 20, isolationist: type === 'alliance' ? -25 : 5, defensive: 5, aggressive: type === 'ceasefire' ? -5 : -20, xenophobic: type === 'ceasefire' ? -15 : -35 }[st] || 0;
     // Kluge Fronten: Waffenruhe an einer Nebenfront ist willkommen, wenn ohnehin anderswo Krieg herrscht
@@ -1399,14 +1501,7 @@
   // Erzfeindschaft: Krieg mit tiefstem Ansehen, keine Verhandlungen mehr
   function isFeud(state, a, b) { return state.diplo[a][b] === 'war' && Math.min(state.attitude[a][b] || 0, state.attitude[b][a] || 0) <= -60; }
   function propose(state, from, to, type) {
-    if (type === 'war') {
-      const wasTreaty = ['peace', 'alliance'].includes(state.diplo[from][to]);
-      setRelation(state, from, to, 'war');
-      adjustAttitude(state, to, from, -40);
-      if (wasTreaty) for (const f of state.factions) if (f.id !== from && f.id !== to) adjustAttitude(state, f.id, from, -15);
-      message(state, to, 'msgWarDeclared', { name: faction(state, from).name }, { other: from });
-      return { accepted: true, delta: -40 };
-    }
+    if (type === 'war') { declareWar(state, from, to); return { accepted: true, delta: -40 }; }
     const toF = faction(state, to);
     if (toF.isHuman) {
       state.proposals.push({ from, to, type, turn: state.turn });
@@ -1422,8 +1517,274 @@
   function answerProposal(state, idx, accept) {
     const p = state.proposals[idx]; if (!p) return;
     state.proposals.splice(idx, 1);
+    if (['call', 'aid', 'pact'].includes(p.type) && !proposalValid(state, p)) return { ok: false, stale: true };
+    if (p.type === 'call') return callResult(state, p.to, p.from, p.against, accept);
+    if (p.type === 'aid') return aidResult(state, p.from, p.to, p.against, p.price, accept);
+    if (p.type === 'pact') return pactJoin(state, p.pact, p.to, accept);
     if (accept) { setRelation(state, p.from, p.to, p.type); adjustAttitude(state, p.from, p.to, 10); }
     else adjustAttitude(state, p.from, p.to, -8);
+  }
+
+  // ---------- Echo, Beistand und Pakte: wie andere Völker auf Kriegstaten reagieren ----------
+  // Grundwert je Tat (Haltung der Zuschauer zum Täter), Gewicht für die Bedrohung, Faktoren nach Nähe und Haltung
+  const ECHO = {
+    base: { conquest: -8, plague: -10, bombard: -5, breach: -12, war: -3, battle: -2 },
+    threat: { conquest: 1, plague: 0.6, bombard: 0.3, breach: 0.5 },
+    prox: { near: 1.5, mid: 1, far: 0.4 },
+    stance: { peaceful: 1.3, defensive: 1, isolationist: 0.6, aggressive: 0.5, xenophobic: 1.2 },
+    calmCost: 4, calmTurns: 3, pactTurns: 15, pactNeed: 2.5, pactCool: 10, threatTurns: 25, callCool: 20, aidCool: 25, aidChance: 0.1, propTurns: 4,
+  };
+  function homeSysOf(state, fid) {
+    const f = faction(state, fid), hp = f.home != null ? state.planets[f.home] : null;
+    if (hp && hp.owner === fid) return hp.systemId;
+    const pl = state.planets.find(p => p.owner === fid);
+    return pl ? pl.systemId : null;
+  }
+  // Wie nah liegt ein System bei einem Volk: near (in Flottenreichweite), mid (doppelte), sonst far
+  function proximity(state, fid, sysId) {
+    if (sysId == null) return 'mid';
+    const sys = state.systems[sysId], r = fleetRange(state, fid);
+    let d = 1e9;
+    for (const pl of state.planets) if (pl.owner === fid) { const o = state.systems[pl.systemId]; d = Math.min(d, dist(o, sys)); }
+    return d <= r ? 'near' : d <= r * 2 ? 'mid' : 'far';
+  }
+  function attLog(state, o, a, e) {
+    state.attLog = state.attLog || {};
+    const k = o + '-' + a, cur = state.attLog[k];
+    if (cur && cur.t === e.t && cur.k === e.k) { cur.d += e.d; cur.n = (cur.n || 1) + 1; } else state.attLog[k] = e;
+  }
+  // Eine Kriegstat: alle Völker, die den Täter kennen, ändern ihre Haltung, stärker je näher; Feinde des Opfers freuen sich
+  function deed(state, actor, kind, victim, sysId, planet) {
+    if (actor == null || actor < 0 || victim == null || victim < 0 || actor === victim) return;
+    const base = ECHO.base[kind]; if (!base) return;
+    if (sysId == null) sysId = homeSysOf(state, victim);
+    state.deeds = state.deeds || [];
+    if (ECHO.threat[kind]) {
+      state.deeds.push({ t: state.turn, a: actor, k: kind, v: victim, sys: sysId, pl: planet || null });
+      if (state.deeds.length > 120) state.deeds.splice(0, state.deeds.length - 120);
+      if (kind === 'conquest') for (const k of pactAgainst(state, actor)) k.last = state.turn;
+    }
+    const voices = {};
+    for (const o of state.factions) {
+      if (!o.alive || o.isHuman || o.id === actor || o.id === victim || !o.contacts.includes(actor)) continue;
+      const px = proximity(state, o.id, sysId);
+      if (kind === 'battle' && px !== 'near') continue;
+      const rv = state.diplo[o.id][victim], ra = state.diplo[o.id][actor];
+      let d = base * ECHO.prox[px] * (ECHO.stance[traitOf(state, o.id, 'stance')] || 1);
+      if (rv === 'war') d = -d * 0.6;
+      else if (rv === 'alliance') d *= 2;
+      else if (rv === 'peace') d *= 1.2;
+      if (ra === 'alliance' && d < 0) d *= 0.5;
+      d = Math.round(d);
+      if (!d) continue;
+      adjustAttitude(state, o.id, actor, d);
+      voices[o.id] = d;
+      attLog(state, o.id, actor, { t: state.turn, d, k: kind, pl: planet || null, v: victim });
+    }
+    // Größere Taten bleiben als Echo stehen: Brief an den Täter, Beschwichtigen möglich
+    if (ECHO.threat[kind] && Object.keys(voices).length) {
+      state.echo = state.echo || {};
+      const list = state.echo[actor] = state.echo[actor] || [];
+      let rec = list[list.length - 1];
+      if (!rec || rec.t !== state.turn) { rec = { t: state.turn, deeds: [], v: {}, calmed: 0, mailed: 0 }; list.push(rec); if (list.length > 4) list.shift(); }
+      if (rec.deeds.length < 6) rec.deeds.push({ k: kind, v: victim, pl: planet || null, sys: sysId });
+      for (const [id, d] of Object.entries(voices)) rec.v[id] = (rec.v[id] || 0) + d;
+    }
+    if (kind === 'conquest' || kind === 'plague' || kind === 'bombard') callAllies(state, victim, actor);
+  }
+  const echoNeg = r => Object.values(r.v).reduce((a, d) => a + (d < 0 ? -d : 0), 0);
+  const calmCostOf = r => Math.round(echoNeg(r) * ECHO.calmCost / 5) * 5;
+  // Offene Echos, die sich noch beschwichtigen lassen
+  function echoOpen(state, fid) {
+    const list = (state.echo && state.echo[fid]) || [];
+    return list.filter(r => !r.calmed && state.turn - r.t <= ECHO.calmTurns && calmCostOf(r) > 0);
+  }
+  // Beschwichtigen: Geschenke an die verärgerten Höfe, die Hälfte des Ärgers ist vergessen
+  function calm(state, fid, rec) {
+    const f = faction(state, fid), c = calmCostOf(rec);
+    if (!rec || rec.calmed || !c || f.credits < c || state.turn - rec.t > ECHO.calmTurns) return false;
+    f.credits -= c; rec.calmed = state.turn;
+    for (const [id, d] of Object.entries(rec.v)) if (d < 0 && faction(state, +id).alive) { const n = Math.ceil(-d / 2); adjustAttitude(state, +id, fid, n); attLog(state, +id, fid, { t: state.turn, d: n, k: 'calm' }); }
+    return c;
+  }
+  // Bedrohung: Eroberungen und andere Taten eines Volks in den letzten Runden, gewichtet nach Nähe zum Betrachter
+  function threatOf(state, oid, actor) {
+    let t = 0;
+    for (const x of state.deeds || []) {
+      if (x.a !== actor || state.turn - x.t > ECHO.threatTurns) continue;
+      const w = ECHO.threat[x.k] || 0; if (!w) continue;
+      if (x.v === oid) { t += w * 1.5; continue; }
+      const px = proximity(state, oid, x.sys);
+      t += w * (px === 'near' ? 1 : px === 'mid' ? 0.5 : 0);
+    }
+    return t;
+  }
+  const pactAgainst = (state, x) => (state.pacts || []).filter(k => k.vs === x);
+  const pactOf = (state, fid) => (state.pacts || []).filter(k => k.members.includes(fid));
+  function pactVs(state, fid) { const k = pactOf(state, fid)[0]; return k ? k.vs : null; }
+  // Kriegserklärung; why: Grund (ally, aid, pact), dann ohne Echo, weil sie einem anderen beisteht
+  function declareWar(state, from, to, why, ref) {
+    if (state.diplo[from][to] === 'war') return false;
+    const treaty = ['peace', 'alliance'].includes(state.diplo[from][to]);
+    setRelation(state, from, to, 'war');
+    adjustAttitude(state, to, from, why ? -20 : -40);
+    if (!why) deed(state, from, treaty ? 'breach' : 'war', to, null);
+    message(state, to, 'msgWarDeclared', { name: faction(state, from).name }, Object.assign({ other: from }, why ? { why, ref } : {}));
+    if (why !== 'pact' && why !== 'ally') callAllies(state, to, from);
+    return true;
+  }
+  // Bündnispflicht: wird ein Volk angegriffen, fragt es seine Verbündeten um Beistand
+  function callAllies(state, a, x) {
+    if (a == null || x == null || a < 0 || x < 0 || !faction(state, a).alive) return;
+    state.calls = state.calls || {};
+    for (const b of state.factions) {
+      if (!b.alive || b.id === a || b.id === x || state.diplo[b.id][a] !== 'alliance' || state.diplo[b.id][x] === 'war') continue;
+      const key = b.id + ':' + a + ':' + x;
+      if (state.calls[key] != null && state.turn - state.calls[key] < ECHO.callCool) continue;
+      state.calls[key] = state.turn;
+      if (b.isHuman) { if (!state.proposals.some(p => p.type === 'call' && p.to === b.id && p.from === a && p.against === x)) state.proposals.push({ from: a, to: b.id, type: 'call', against: x, turn: state.turn }); }
+      else callResult(state, b.id, a, x, callDecide(state, b.id, a, x).ok);
+    }
+  }
+  // Tritt b an der Seite von a gegen x in den Krieg? why nennt den Ausschlag
+  function callDecide(state, b, a, x) {
+    const myS = strength(state, b), xs = Math.max(1, knownStrength(state, b, x));
+    const otherWars = state.factions.some(o => o.alive && ![a, b, x].includes(o.id) && faction(state, b).contacts.includes(o.id) && state.diplo[b][o.id] === 'war');
+    const st = traitOf(state, b, 'stance');
+    const parts = { att: (state.attitude[b][a] || 0) * 0.5, power: Math.max(-25, Math.min(25, (myS / xs - 1) * 25)), stance: { aggressive: 15, xenophobic: 5, defensive: 5, peaceful: -15, isolationist: -20 }[st] || 0, grudge: (state.attitude[b][x] || 0) < -20 ? 10 : 0, front: otherWars ? -20 : 0, cost: -15 };
+    const score = Object.values(parts).reduce((s, v) => s + v, 0), ok = score >= 0;
+    const keys = Object.keys(parts).filter(k => k !== 'cost').sort((p, q) => ok ? parts[q] - parts[p] : parts[p] - parts[q]);
+    return { ok, why: keys[0] };
+  }
+  // Folgen einer Antwort auf den Ruf um Beistand (b antwortet a, Gegner x)
+  function callResult(state, b, a, x, ok) {
+    const B = faction(state, b), A = faction(state, a), X = faction(state, x);
+    if (!B.alive || !A.alive || !X.alive) return { ok: false };
+    if (ok) {
+      declareWar(state, b, x, 'ally', a);
+      adjustAttitude(state, a, b, 10); attLog(state, a, b, { t: state.turn, d: 10, k: 'helped', v: x });
+      message(state, a, 'msgAllyJoined', { name: B.name, enemy: X.name }, { other: b, enemy: x });
+      return { ok: true };
+    }
+    adjustAttitude(state, a, b, -15); attLog(state, a, b, { t: state.turn, d: -15, k: 'refused', v: x });
+    // Ein Volk, das im Stich gelassen wurde, kündigt das Bündnis, wenn das Vertrauen nicht mehr reicht
+    const broke = !A.isHuman && state.diplo[a][b] === 'alliance' && (state.attitude[a][b] || 0) < 40;
+    if (broke) setRelation(state, a, b, 'peace');
+    message(state, a, 'msgAllyRefused', { name: B.name, enemy: X.name }, { other: b, enemy: x, why: B.isHuman ? null : callDecide(state, b, a, x).why });
+    if (broke) message(state, b, 'msgAllyBroke', { name: A.name, enemy: X.name }, { other: a });
+    return { ok: false, broke };
+  }
+  // Waffenhilfe gegen Bezahlung: b tritt an der Seite von a gegen x in den Krieg
+  function aidPrice(state, b) { const n = state.planets.filter(p => p.owner === b).length; return Math.max(60, Math.min(300, Math.round(n * 15 / 10) * 10)); }
+  function aidResult(state, b, a, x, price, ok) {
+    const A = faction(state, a), B = faction(state, b), X = faction(state, x);
+    if (!A.alive || !B.alive || !X.alive) return { ok: false };
+    if (ok && A.credits >= price && state.diplo[b][x] !== 'war') {
+      A.credits -= price; B.credits += price;
+      declareWar(state, b, x, 'aid', a);
+      adjustAttitude(state, b, a, 5); attLog(state, b, a, { t: state.turn, d: 5, k: 'aidYes', v: x });
+      message(state, a, 'msgAidJoined', { name: B.name, enemy: X.name, n: price }, { other: b, enemy: x });
+      return { ok: true };
+    }
+    adjustAttitude(state, b, a, -3); attLog(state, b, a, { t: state.turn, d: -3, k: 'aidNo', v: x });
+    return { ok: false };
+  }
+  // Pakt gründen: die Mitglieder legen ihre Streitigkeiten bei und erklären dem Bedroher gemeinsam den Krieg
+  function formPact(state, x, members) {
+    state.pacts = state.pacts || [];
+    const k = { id: (state.pactSeq = (state.pactSeq || 0) + 1), vs: x, members: members.slice(), t: state.turn, last: state.turn };
+    state.pacts.push(k);
+    for (const a of members) for (const b of members) if (a !== b) { if (state.diplo[a][b] === 'war') setRelation(state, a, b, 'ceasefire'); adjustAttitude(state, a, b, 10); }
+    for (const a of members) declareWar(state, a, x, 'pact', k.id);
+    const list = members.map(id => faction(state, id).name).join(', ');
+    message(state, x, 'msgPactVs', { list }, { pact: k.id, members: members.slice() });
+    for (const o of state.factions) if (o.alive && o.id !== x && !members.includes(o.id) && o.contacts.includes(x)) {
+      message(state, o.id, 'msgPactFormed', { list, name: faction(state, x).name }, { pact: k.id, other: x });
+      if (o.isHuman && state.diplo[o.id][x] !== 'alliance' && threatOf(state, o.id, x) >= 1) state.proposals.push({ from: members[0], to: o.id, type: 'pact', against: x, pact: k.id, turn: state.turn });
+    }
+    return k;
+  }
+  function pactJoin(state, pid, fid, accept) {
+    const k = (state.pacts || []).find(q => q.id === pid);
+    if (!k || !accept || k.members.includes(fid) || !faction(state, k.vs).alive) return { ok: false };
+    for (const m of k.members) { if (state.diplo[fid][m] === 'war') setRelation(state, fid, m, 'ceasefire'); adjustAttitude(state, m, fid, 10); attLog(state, m, fid, { t: state.turn, d: 10, k: 'pact', v: k.vs }); }
+    k.members.push(fid);
+    declareWar(state, fid, k.vs, 'pact', k.id);
+    for (const m of k.members) if (m !== fid) message(state, m, 'msgPactJoined', { name: faction(state, fid).name, enemy: faction(state, k.vs).name }, { other: fid });
+    message(state, k.vs, 'msgPactJoinedVs', { name: faction(state, fid).name }, { other: fid });
+    return { ok: true };
+  }
+  // Wer tritt einem Pakt bei: Einzelgänger nur bei großer Bedrohung
+  function joinsPact(state, oid, x, t) {
+    const st = traitOf(state, oid, 'stance');
+    if (st === 'isolationist' && t < ECHO.pactNeed * 1.6) return false;
+    return true;
+  }
+  // Gilt ein Vorschlag noch (Lage kann sich geändert haben)?
+  function proposalValid(state, p) {
+    const F = id => faction(state, id);
+    if (p.type === 'call') return F(p.from).alive && F(p.against).alive && state.diplo[p.from][p.against] === 'war' && state.diplo[p.to][p.from] === 'alliance' && state.diplo[p.to][p.against] !== 'war';
+    if (p.type === 'aid') return F(p.from).alive && F(p.against).alive && state.diplo[p.to][p.against] === 'war' && state.diplo[p.from][p.against] !== 'war';
+    if (p.type === 'pact') { const k = (state.pacts || []).find(q => q.id === p.pact); return !!k && F(k.vs).alive && !k.members.includes(p.to); }
+    return F(p.from).alive;
+  }
+  // Jede Runde: Pakte bilden, wachsen und zerfallen; Waffenhilfe anbieten; alte Anfragen verfallen
+  function diploTick(state) {
+    state.pacts = state.pacts || []; state.pactCool = state.pactCool || {}; state.aidSeen = state.aidSeen || {};
+    const alive = state.factions.filter(f => f.alive);
+    // Anfragen: ungültige fallen weg, unbeantwortete Rufe um Beistand gelten nach einigen Runden als Absage
+    state.proposals = state.proposals.filter(p => {
+      if (!['call', 'aid', 'pact'].includes(p.type)) return true;
+      if (!proposalValid(state, p)) return false;
+      if (state.turn - p.turn < ECHO.propTurns) return true;
+      if (p.type === 'call') callResult(state, p.to, p.from, p.against, false);
+      return false;
+    });
+    // Bestehende Pakte: wer Frieden schließt, tritt aus; nach langer Ruhe zerfällt der Pakt
+    for (const k of state.pacts.slice()) {
+      k.members = k.members.filter(m => faction(state, m).alive && state.diplo[m][k.vs] === 'war');
+      const end = !faction(state, k.vs).alive || k.members.length < 1 || state.turn - k.last >= ECHO.pactTurns;
+      if (!end) continue;
+      state.pacts.splice(state.pacts.indexOf(k), 1);
+      state.pactCool[k.vs] = state.turn + ECHO.pactCool;
+      const list = k.members.map(id => faction(state, id).name).join(', ');
+      if (faction(state, k.vs).alive) message(state, k.vs, 'msgPactEndVs', { list, n: ECHO.pactTurns }, { other: k.vs });
+      for (const id of k.members) message(state, id, 'msgPactEnd', { name: faction(state, k.vs).name }, { other: k.vs });
+    }
+    for (const x of alive) {
+      const cand = alive.filter(o => o.id !== x.id && !o.isHuman && o.contacts.includes(x.id) && state.diplo[o.id][x.id] !== 'alliance' && !pactOf(state, o.id).length)
+        .map(o => ({ id: o.id, t: threatOf(state, o.id, x.id) })).filter(c => c.t >= ECHO.pactNeed && joinsPact(state, c.id, x.id, c.t))
+        .sort((p, q) => q.t - p.t);
+      const k = pactAgainst(state, x.id)[0];
+      if (k) {
+        // Weitere bedrohte Völker schließen sich an
+        for (const c of cand) if (!k.members.some(m => isFeud(state, m, c.id))) pactJoin(state, k.id, c.id, true);
+        continue;
+      }
+      if ((state.pactCool[x.id] || 0) > state.turn) continue;
+      // Gründer dürfen nicht in Erzfeindschaft miteinander liegen
+      const members = [];
+      for (const c of cand) if (!members.some(m => isFeud(state, m, c.id))) members.push(c.id);
+      if (members.length >= 2) formPact(state, x.id, members);
+    }
+    // Feind meines Feindes: ein Volk, das den Gegner nicht leiden kann, bietet gegen Bezahlung Waffenhilfe an
+    for (const a of alive) for (const x of alive) {
+      if (a.id === x.id || state.diplo[a.id][x.id] !== 'war' || !a.contacts.includes(x.id)) continue;
+      for (const b of alive) {
+        if (b.isHuman || b.id === a.id || b.id === x.id || !b.contacts.includes(a.id) || !b.contacts.includes(x.id)) continue;
+        const rbx = state.diplo[b.id][x.id], rba = state.diplo[b.id][a.id];
+        if (rbx === 'war' || rbx === 'alliance' || rba === 'war' || rba === 'alliance') continue;
+        if ((state.attitude[b.id][x.id] || 0) > -30 || (state.attitude[b.id][a.id] || 0) < 0) continue;
+        if (proximity(state, b.id, homeSysOf(state, x.id)) === 'far') continue;
+        const key = b.id + ':' + a.id + ':' + x.id;
+        if (state.aidSeen[key] != null && state.turn - state.aidSeen[key] < ECHO.aidCool) continue;
+        if (rand(state) >= ECHO.aidChance) continue;
+        state.aidSeen[key] = state.turn;
+        const price = aidPrice(state, b.id);
+        if (a.isHuman) { if (!state.proposals.some(p => p.type === 'aid' && p.to === a.id)) state.proposals.push({ from: b.id, to: a.id, type: 'aid', against: x.id, price, turn: state.turn }); }
+        else aidResult(state, b.id, a.id, x.id, price, a.credits >= price * 2);
+      }
+    }
   }
 
   // ---------- Nachrichten ----------
@@ -1582,6 +1943,7 @@
       }
     }
     for (const f of state.factions) checkElimination(state, f.id);
+    diploTick(state);
   }
 
   function recordHistory(state) {
@@ -1668,7 +2030,7 @@
     fleetArmed, ownedSystems, inRange, createFleet, addShipsToSystem, removeEmptyFleets, setDestination, etaTurns,
     splitFleet, mergeFleets, moveFleets, updateExploration, isVisible, isExplored, canAfford, reqMet, buildingOption,
     shipOption, tier, queuedTier, tierOption, tierPop, loadedOf, enqueue, dequeue, canQueueUp, queueUp, rush, rushCost, twoLanes, laneOf, lanes, laneHead, colonize, hostile, enemyArmedInSystem, besieged, invasionNeeds, invasionPossible, bombardPossible,
-    invade, bombard, damageBuildings, damaged, repairCost, repair, DAMAGE_TURNS, ebl, checkElimination, adjustAttitude, setRelation, strength, aiConsider, aiDecide, propose, answerProposal, message,
+    invade, groundTick, groundChance, groundDefense, groundSupplied, troopPop, spentOf, bombard, damageBuildings, damaged, repairCost, repair, DAMAGE_TURNS, ebl, checkElimination, adjustAttitude, setRelation, deed, declareWar, calm, calmCostOf, echoOpen, threatOf, pactAgainst, pactOf, pactVs, callDecide, aidPrice, proximity, diploTick, proposalValid, ECHO, strength, aiConsider, aiDecide, propose, answerProposal, message,
     processEconomy, recordHistory, score, checkVictory, queuedLevel,
   };
 })();

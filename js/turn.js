@@ -15,6 +15,8 @@
       if (humanSide) await resolver(b, humanSide);
       else C.runAll(state, b);
       const report = C.applyBattle(state, b);
+      // Die KI landet wie der Spieler direkt nach einem gewonnenen Raumkampf
+      if (pb.a !== 0 && ST.AI.afterBattle) ST.AI.afterBattle(state, state.factions[pb.a], pb.sysId);
       if (humanSide && onProgress) await onProgress({ type: 'report', report });
     }
   }
@@ -65,7 +67,8 @@
       if (hooks.afterFaction) await hooks.afterFaction(f, seen);
     }
 
-    // 3. Wirtschaft, Forschung, Wachstum
+    // 3. Bodenkämpfe, dann Wirtschaft, Forschung, Wachstum
+    G.groundTick(state);
     G.processEconomy(state);
     if (ST.Story) ST.Story.tick(state);
     if (ST.Ithran) ST.Ithran.tick(state);

@@ -638,6 +638,20 @@
   }
 
   // ---------- Kampfbericht ----------
+  // Landen nach dem Raumkampf: je feindlichem Planeten im System ein Knopf mit Kräften und Siegchance
+  function landBox(state, report, human) {
+    if (!human) return '';
+    const sys = state.systems[report.sysId]; if (!sys) return '';
+    const rows = [];
+    for (const pl of sys.planets.map(id => state.planets[id])) {
+      const fls = state.fleets.filter(f => f.owner === 0 && f.systemId === sys.id && G.invasionPossible(state, f, pl));
+      if (!fls.length) continue;
+      const n = fls.reduce((a, f) => a + G.invadeStrength(state, f), 0), c = Math.round(G.groundChance(state, pl, 0, n) * 100);
+      const lbl = T('invade', { n: fmt((pl.ground && pl.ground.owner === 0 ? pl.ground.troops : 0) + n, 1), d: fmt(G.groundDefense(state, pl), 1), c });
+      rows.push(`<div class="rep-land-row"><span class="grow">${ST.icon('planets')} <b>${UI.esc(pl.name)}</b></span><button class="btn danger" data-rep-land="${pl.id}" data-tip="${UI.esc(T('invadeTip'))}">${ST.icon('troops')} ${lbl}</button></div>`);
+    }
+    return rows.length ? `<div class="rep-land">${rows.join('')}</div>` : '';
+  }
   function showReport(state, report) {
     return new Promise(resolve => {
       const human = report.a === 0 ? 'A' : report.d === 0 ? 'D' : null;
@@ -685,6 +699,7 @@
         ${report.planetsDown.length ? `<p class="warn">${T('planetDefDown', { list: report.planetsDown.map(UI.esc).join(', ') })}</p>` : ''}
         ${(report.planetHits || []).map(h => { const pl = state.planets.find(p => p.name === h.planet && p.owner === 0);
           return `<p class="warn">${ST.icon('repair')} ${T(h.lost > 0 ? 'repPlanetHitPop' : 'repPlanetHit', { planet: UI.esc(h.planet), t: h.taken, n: h.n, p: fmt(h.lost, 1) })}</p>${pl ? UI.damageBox(state, pl, G.damaged(pl)) : ''}`; }).join('')}
+        ${landBox(state, report, human)}
         <div class="actions"><button class="btn primary" id="rep-ok">${T('continue')}</button></div></div>`, 'wide report-modal');
       ST.Main && ST.Main.paintShipIcons(m);
       if (human) {
@@ -696,6 +711,16 @@
         const prevClean = () => beats.forEach(clearTimeout);
         m.addEventListener('click', e => { if (e.target.id === 'rep-ok') prevClean(); });
       }
+      // Direkt nach dem Raumkampf landen: alle Truppen im System gehen hinunter, der Kasten zeigt danach den Brückenkopf
+      m.querySelectorAll('[data-rep-land]').forEach(b => b.onclick = () => {
+        const pl = state.planets[+b.dataset.repLand];
+        const fresh = !pl.ground;
+        for (const fl of state.fleets.filter(f => f.owner === 0 && f.systemId === pl.systemId)) if (G.invasionPossible(state, fl, pl)) G.invade(state, fl, pl);
+        if (!pl.ground) return;
+        ST.Audio.sfx(fresh ? 'launch' : 'build');
+        const box = b.closest('.rep-land'); box.innerHTML = `<p class="good">${ST.icon('troops')} ${T('repLandDone', { planet: UI.esc(pl.name) })}</p>${UI.groundCard(state, pl)}`;
+        ST.Main && ST.Main.paintShipIcons && ST.Main.paintShipIcons(document);
+      });
       m.querySelector('#rep-ok').onclick = () => { UI.closeModal(); resolve(); };
       UI.modalCleanup = () => resolve();
     });

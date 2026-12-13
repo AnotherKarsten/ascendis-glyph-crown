@@ -451,7 +451,7 @@
     for (const fid of [b.a, b.d]) if (fid >= 0) G.message(state, fid, 'msgBattle', { system: sys.name }, { reportId: report.id });
     for (const pr of promos) if (pr.fid === 0) G.message(state, 0, 'msgFleetPromoted', { name: pr.name, rank: 'vet_' + pr.stars }, { reportId: report.id, fleetId: pr.fleetId, stars: pr.stars });
     // Piraten (Index −1) haben weder Ansehen noch Welten
-    if (b.a >= 0) G.adjustAttitude(state, b.d, b.a, -5);
+    if (b.a >= 0) { G.adjustAttitude(state, b.d, b.a, -5); if (b.d >= 0) G.deed(state, b.a, 'battle', b.d, sys.id); }
     for (const fid of [b.a, b.d]) if (fid >= 0) G.checkElimination(state, fid);
     return report;
   }

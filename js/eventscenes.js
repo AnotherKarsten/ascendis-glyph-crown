@@ -997,6 +997,48 @@
       glow(ctx, cx, cy, H * 0.8, orgb, 0.25 * Math.max(0, 1 - age / 5));
       ctx.fillStyle = `rgba(0,0,0,${Math.min(0.3, age / 15)})`; ctx.fillRect(0, 0, W, H);
     },
+    // Pakt gegen uns: Flotten mehrerer Völker sammeln sich rechts, Linien verbinden ihre Flaggschiffe zu einem Ring,
+    // links steht unsere Flotte allein vor der Heimatwelt. o.extra: Farben der Mitglieder, durch Komma getrennt
+    pact(ctx, W, H, t, pl, o) {
+      const age = o.age == null ? 9 : o.age, col = o.color || '#4da3ff', cols = (o.extra || '').split(',').filter(c => c[0] === '#');
+      if (!cols.length) cols.push('#d03a2f', '#c070ff');
+      space(ctx, W, H, t, 233, ['200,60,50', ...cols.slice(0, 2).map(hexRgb)]);
+      if (pl) planet(ctx, W * 0.1, H * 0.72, H * 0.48, pl, t);
+      ship(ctx, W * 0.24, H * 0.46 + Math.sin(t * 0.6) * 3, 2.8, col, 0, o.cls || 'cruiser', 0.4);
+      ship(ctx, W * 0.18, H * 0.3 + Math.sin(t * 0.7) * 2, 1.6, col, 0, 'destroyer', 0.4);
+      // Jedes Mitglied kommt aus einer anderen Richtung, nacheinander
+      const n = cols.length, pts = [];
+      cols.forEach((c, i) => {
+        const k = Math.max(0, Math.min(1, (age - i * 0.45) / 1.6)), ease = 1 - Math.pow(1 - k, 3);
+        const ty = H * (n === 1 ? 0.5 : 0.2 + 0.6 * i / (n - 1)), tx = W * (0.7 + 0.08 * Math.abs(i - (n - 1) / 2));
+        const sx = W * 1.2, sy = ty + (i - (n - 1) / 2) * 60;
+        const x = sx + (tx - sx) * ease + Math.sin(t * 0.6 + i) * 2, y = sy + (ty - sy) * ease + Math.cos(t * 0.5 + i) * 2;
+        pts.push([x, y, c, k]);
+        ship(ctx, x, y, 2.6, c, Math.PI, 'battleship', 0.5);
+        ship(ctx, x + 34, y - 22, 1.4, c, Math.PI, 'cruiser', 0.5);
+        ship(ctx, x + 34, y + 22, 1.4, c, Math.PI, 'cruiser', 0.5);
+        if (k > 0 && k < 1) glow(ctx, x + 20, y, 40 * (1 - k), '255,200,180', 0.6);
+      });
+      // Ring der Verbündeten: Linien zwischen allen Flaggschiffen, sobald alle da sind
+      const all = Math.max(0, Math.min(1, (age - (n - 1) * 0.45 - 1.4) / 0.8));
+      if (all > 0 && pts.length > 1) {
+        ctx.lineWidth = 1.5;
+        for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
+          const [x1, y1, c1] = pts[i], [x2, y2, c2] = pts[j], g = ctx.createLinearGradient(x1, y1, x2, y2);
+          g.addColorStop(0, `rgba(${hexRgb(c1)},${0.8 * all})`); g.addColorStop(1, `rgba(${hexRgb(c2)},${0.8 * all})`);
+          ctx.strokeStyle = g; ctx.setLineDash([6, 5]); ctx.lineDashOffset = -t * 20; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+        }
+        ctx.setLineDash([]);
+      }
+      // Zielerfassung auf unser Schiff, wenn der Ring steht
+      if (all > 0) {
+        const x = W * 0.24, y = H * 0.46, b = 34 + 5 * Math.sin(t * 4), L = 9;
+        ctx.strokeStyle = `rgba(255,80,70,${0.9 * all})`; ctx.lineWidth = 2;
+        for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { ctx.beginPath(); ctx.moveTo(x + dx * b, y + dy * (b - L)); ctx.lineTo(x + dx * b, y + dy * b); ctx.lineTo(x + dx * (b - L), y + dy * b); ctx.stroke(); }
+      }
+      const pulse = 0.5 + 0.5 * Math.sin(t * 3);
+      ctx.fillStyle = `rgba(160,20,20,${0.03 + pulse * 0.05})`; ctx.fillRect(0, 0, W, H);
+    },
     // Vertrag: beide Flotten begegnen sich, Lichtbrücke zwischen den Flaggschiffen; beim Bündnis goldene Ringe
     treaty(ctx, W, H, t, pl, o) {
       const age = o.age == null ? 9 : o.age, col = o.color || '#4da3ff', crgb = hexRgb(col), oc = o.ocolor || '#c070ff', orgb = hexRgb(oc), ally = o.kind === 'alliance';
@@ -1567,6 +1609,40 @@
         }
       }
       ctx.fillStyle = `rgba(120,20,0,${0.08 + 0.05 * Math.sin(t * 3)})`; ctx.fillRect(0, 0, W, H);
+    },
+    // Landung: Transporter setzen Kapseln ab, die Truppen graben sich am Boden ein, erste Feuergefechte (kind 'foe' = der Gegner landet bei uns)
+    landing(ctx, W, H, t, pl, o) {
+      const age = o.age == null ? 9 : o.age, v = o.v || 0, foe = o.kind === 'foe';
+      const ac = foe ? (o.ocolor || '#d03a2f') : (o.color || '#4da3ff'), dc = foe ? (o.color || '#4da3ff') : (o.ocolor || '#d03a2f');
+      const argb = hexRgb(ac), drgb = hexRgb(dc), r = rnd(260 + v);
+      const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#060a16'); g.addColorStop(0.6, '#1a2238'); g.addColorStop(1, '#2a2a30'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      const sr = rnd(261); for (let i = 0; i < 60; i++) { ctx.fillStyle = `rgba(255,255,255,${0.15 + sr() * 0.45})`; ctx.fillRect(sr() * W, sr() * H * 0.55, 1, 1); }
+      const gy = H * 0.6;
+      skyline(ctx, W, H, t, 262 + (v % 3), gy, 0.4, drgb);
+      ctx.fillStyle = '#16161c'; ctx.fillRect(0, gy, W, H - gy);
+      // zwei bis drei Transporter oben, die nach dem Absetzen wieder steigen
+      const nT = 2 + (v % 2);
+      for (let k = 0; k < nT; k++) {
+        const up = Math.max(0, age - 3.4) * 6, tx = W * (0.25 + k * 0.5 / (nT - 1 || 1)) + Math.sin(t * 0.7 + k) * 6, ty = H * (0.12 + 0.04 * (k % 2)) - up;
+        ship(ctx, tx, ty, 2, ac, Math.PI * 0.5, 'transport', 0.6);
+        for (let i = 0; i < 4; i++) {
+          const t0 = 0.3 + i * 0.35 + k * 0.15, kk = (age - t0) / 1.5; if (kk < 0) continue;
+          const x = tx + (i - 1.5) * 16, land = kk >= 1, y = land ? gy - 3 : ty + 10 + kk * kk * (gy - ty - 13);
+          if (!land) { ctx.fillStyle = '#c9cfdc'; ctx.beginPath(); ctx.arc(x, y, 2.6, 0, TAU); ctx.fill(); glow(ctx, x, y - 6, 8, '255,170,80', 0.7); }
+          else {
+            const dust = Math.max(0, 1 - (kk - 1) * 1.5); if (dust > 0) glow(ctx, x, gy - 2, 18 * (1 - dust) + 6, '180,170,150', 0.5 * dust);
+            ctx.fillStyle = `rgb(${argb})`; ctx.fillRect(x - 3, gy - 6, 6, 5); glow(ctx, x, gy - 4, 7, argb, 0.5 + 0.3 * Math.sin(t * 5 + i));
+          }
+        }
+      }
+      // Feuergefecht am Stadtrand: Angreifer links und rechts, Verteidiger in der Mitte
+      if (age > 2.2) for (let i = 0; i < 14; i++) {
+        const side = i % 2, x0 = side ? W * (0.1 + r() * 0.2) : W * (0.7 + r() * 0.2), x1 = W * (0.4 + r() * 0.2), y = gy - 2 - r() * 6;
+        const ph = (t * (1.2 + r()) + i * 0.37) % 1;
+        if (ph < 0.18) { const atk = i % 3 !== 0; ray(ctx, atk ? x0 : x1, y, atk ? x1 : x0, y - 3, atk ? argb : drgb, 0.9 * (1 - ph / 0.18), 2); }
+        if (ph > 0.9) blast(ctx, x1 + (r() - 0.5) * 30, gy - 10, (ph - 0.9) * 8, 4, i + v);
+      }
+      ctx.fillStyle = `rgba(${argb},${0.05 + 0.03 * Math.sin(t * 3)})`; ctx.fillRect(0, 0, W, H);
     },
     // Invasion abgewehrt: Landekapseln werden abgeschossen, der Truppentransporter dreht ab
     repelled(ctx, W, H, t, pl, o) {

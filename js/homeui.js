@@ -33,20 +33,26 @@
     if (t.id === 'growth') return T('htG_growth', { a: Math.min(2, G.bl(h, 'farm')), b: fmt(Math.min(18, h.pop), 0) });
     return T('htG_' + t.id, { a: t.have, n: t.need });
   }
+  // Auf der Heimatwelt nur eine Zeile; die Aufträge selbst stehen im Auftragsbuch
   function tasksCard(s, pl) {
     const f = s.factions[0];
     if (!f.sky || pl.owner !== 0 || pl.id !== f.home) return '';
     const list = H().taskList(s, f), done = H().tasksDone(f), need = H().RULE.tasks;
     if (done >= list.length) return '';
-    const open = H().windowOpen(f);
-    const head = open ? T('htHeadOpen', { n: done, m: list.length }) : T('htHead', { n: Math.min(done, need), m: need });
-    const rows = list.map(t => `<div class="ht-row ${t.done != null ? 'done' : ''}">
-      <span class="ht-ico">${I(t.icon)}</span><b class="ellipsis">${T('htN_' + t.id)}</b><span class="tag good ht-fx">${T('htFx_' + t.fx, { n: pct(t.v) })}</span><span class="ht-st">${t.done != null ? I('check') : ''}</span>
-      <span class="sub ht-goal">${taskGoal(s, f, pl, t)}</span><span class="ht-bar"><i style="width:${Math.round(100 * Math.min(1, t.have / t.need))}%"></i></span></div>`).join('');
-    return `<div class="ruin-card tasks-card"><div class="ruin-head">${I('goal')}<div class="grow"><b>${T('htTitle')}</b><div class="sub">${head}</div></div>
-      <details class="ht-help"><summary>${I('help')}</summary></details></div>
-      <div class="ht-helptext sub">${T('htHelp', { n: need })}</div><div class="ht-rows">${rows}</div></div>`;
+    const head = H().windowOpen(f) ? T('htShort', { n: done, m: list.length }) : T('htShort', { n: Math.min(done, need), m: need });
+    return `<button class="bk-line tasks-line" data-action="open-book" data-tab="side">${I('goal')}<b class="ellipsis">${T('htTitle')}</b><span class="sub grow ellipsis">${head}</span>${I('next')}</button>`;
   }
+  // Aufträge des Rates im Auftragsbuch: Zeilen mit Fortschritt, Vorteil und Anheften
+  function tasksBook(s) {
+    const f = s.factions[0], h = s.planets[f.home];
+    const list = H().taskList(s, f), done = H().tasksDone(f), need = H().RULE.tasks;
+    const head = H().windowOpen(f) ? T('htHeadOpen', { n: done, m: list.length }) : T('htHead', { n: Math.min(done, need), m: need });
+    const cards = list.map(t => UI().taskCard({ icon: t.icon, name: T('htN_' + t.id), goalTxt: h ? taskGoal(s, f, h, t) : '', cur: Math.min(t.have, t.need), goal: t.need, done: t.done != null,
+      reward: `<span class="tc-fx">${T('htFx_' + t.fx, { n: pct(t.v) })}</span>`, pin: 'ht:' + t.id, cls: 'tc-council' })).join('');
+    return `<h3>${I('goal')} ${T('htTitle')}<span class="count" ${UI().tip(head + '<br><br>' + T('htHelp', { n: need }))}>${H().windowOpen(f) ? done : Math.min(done, need)} / ${H().windowOpen(f) ? list.length : need}</span></h3>
+      <div class="tc-list">${cards}</div>`;
+  }
+
   // ---------- Rat der Hauptstadt: Mira Solen stellt die Aufträge vor und kommentiert sie ----------
   const solenFig = sz => `<canvas class="face fig" width="${sz}" height="${Math.round(sz * 1.15)}" data-species="human" data-seed="4" data-who="solen" data-color="#6fa8dc" data-talk="1" data-bare="1"></canvas>`;
   const haasFig = sz => `<canvas class="face fig" width="${sz}" height="${Math.round(sz * 1.15)}" data-species="human" data-seed="3" data-who="haas" data-color="#c97a6a" data-talk="1" data-bare="1"></canvas>`;
@@ -66,7 +72,7 @@
     const rows = H().taskList(s, f).map(t => `<div class="cn-row">${I(t.icon)}<b>${T('htN_' + t.id)}</b><span class="sub ellipsis">${taskGoal(s, f, h, t)}</span><span class="tag good">${T('htFx_' + t.fx, { n: pct(t.v) })}</span></div>`).join('');
     const steps = [cnFrame(T('cnIntro1')), cnFrame(T('cnIntro2')) + `<div class="cn-list"><div class="vm-reply-head">${I('goal')} ${T('cnListHead')}</div>${rows}</div>`];
     return UI().vmCall({ cls: 'council-call no-chr', top: T('vmIncoming'), who: T('cnName'), role: T('cnRole'), steps, btns: [`${I('next')} ${T('continue')}`, `${I('home')} ${T('cnToHome')}`], connect: true })
-      .then(() => focusHome('.tasks-card'));
+      .then(() => focusHome('.tasks-line'));
   }
   // Auftrag erfüllt: ein Satz der Ratsvorsitzenden mit Klang; beim dritten meldet sie sich per Videobotschaft
   async function taskToasts(s, msgs) {
@@ -258,11 +264,11 @@
     { id: 'diplomacy', btn: '#btn-diplomacy', icon: 'diplomacy', when: (s, f) => f.contacts.length > 0 },
     { id: 'empire', btn: '#btn-empire', icon: 'fleet', when: (s, f) => !!f.launched },
     { id: 'overview', btn: '#btn-overview', icon: 'planets', when: (s, f) => s.planets.filter(p => p.owner === 0).length >= 2 },
-    { id: 'chronicle', btn: '#btn-chronicle', icon: 'ruin', when: (s, f) => !!(s.story && (s.story.briefed || s.story.chapters.length)) },
+    // Auftragsbuch: sobald der Rat seine Aufträge vorgestellt hat oder die Chronik beginnt
+    { id: 'chronicle', btn: '#btn-chronicle', icon: 'goal', when: (s, f) => (!!f.sky && s.turn >= 3) || !!(s.story && (s.story.briefed || s.story.chapters.length)) },
     // Post erst mit dem ersten Brief
     { id: 'comm', btn: '#btn-messages', icon: 'mail', when: (s, f) => (s.mail || []).length > 0 },
     { id: 'ships', btn: '#btn-ships', icon: 'shipyard', when: (s, f) => s.planets.some(p => p.owner === 0 && ST.Game.bl(p, 'shipyard')) },
-    { id: 'stats', btn: '#btn-stats', icon: 'stats', when: (s, f) => s.turn >= 10 },
   ];
   const menuOpen = (s, id) => !guideOn() || !s.guide || !!s.guide.menus[id];
   // Nach jedem Neuzeichnen der Leiste: noch nicht eingeführte Knöpfe ausblenden
@@ -389,5 +395,5 @@
     return hidden ? `<${tag} class="b-more${kind === 'ship' ? ' b-more-grid' : ''}"><span class="b-more-ico">${I('lock')}</span><span class="grow sub">${T(kind === 'ship' ? 'bMoreShip' : kind === 'project' ? 'bMoreProj' : 'bMore', { n: hidden })}</span><button class="btn small fixed" data-action="open-research">${I('research')} ${T('btnResearch')}</button></${tag}>` : '';
   }
 
-  ST.HomeUI = { colonyNext, showFirsts, pickFirst, raidCard, showRaidWarn, showCouncil, focusHome, tasksCard, taskToasts, showWindow, chamberCard, showChamber, pickChamber, showIntro, showLiftoff, applyMenus, markSeen, showIntros, introMenu, openMenu, buildFilter, lockedLine, guideOn, MENUS };
+  ST.HomeUI = { colonyNext, showFirsts, pickFirst, raidCard, showRaidWarn, showCouncil, focusHome, tasksCard, tasksBook, taskToasts, showWindow, chamberCard, showChamber, pickChamber, showIntro, showLiftoff, applyMenus, markSeen, showIntros, introMenu, openMenu, buildFilter, lockedLine, guideOn, MENUS };
 })();

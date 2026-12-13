@@ -68,7 +68,7 @@
     sensors: () => { ST.UI.openResearch(); return '.rl-row:has([data-b=sensors]), .tree'; },
     scout: () => { ST.UI.closeModal(); selectFleet('scout'); return '[data-action=dest-mode]'; },
     chamber: () => { ST.UI.planetTab = 'overview'; openHome(); return '.chamber-card'; },
-    tasks: () => { ST.UI.planetTab = 'overview'; openHome(); return '.tasks-card'; },
+    tasks: () => { ST.UI.openBook('side'); return '.book-council'; },
     yard: () => { ST.UI.planetTab = 'ships'; openHome(); return '.ship-card:has([data-action=build-ship]:not([data-c=scout]):not([data-c=colony]):not([data-c=freighter]))'; },
     colonyShip: () => { ST.UI.planetTab = 'ships'; openHome(); return '.ship-card:has([data-c=colony])'; },
     // Wartet ein Pfadziel auf eine Forschungsstufe, zeigt „Zeigen“ zuerst diese Forschung statt eines gesperrten Knopfs
@@ -195,10 +195,30 @@
   function rewardChips(r) { return Object.entries(r).map(([k, v]) => `<span class="pb-rw">${ST.icon(k === 'credits' ? 'credits' : k)}+${v}</span>`).join(''); }
   function renderPath(s) {
     const f = s && s.factions && s.factions[0];
-    const c = f && ST.Path && !ST.Path.finished(f) ? ST.Path.current(s, f) : null;
-    const show = c && !(s.tutorial && s.tutorial.active) && !TU.el && !s.over;
+    // Angeheftete Aufgabe geht vor; ohne Pfad zeigt die Box den nächsten Erfolg
+    const pin = f && ST.UI.pinInfo ? ST.UI.pinInfo(s) : null;
+    const c = !pin && f && ST.Path && !ST.Path.finished(f) ? ST.Path.current(s, f) : null;
+    const nextMs = !pin && !c && f && ST.Progress ? ST.Progress.active(s, 1)[0] : null;
+    const item = pin ? Object.assign({ kick: T('pinKicker') }, pin) : nextMs ? { kick: T('pinNextMs'), icon: nextMs.m.icon, name: T('ms_' + nextMs.m.id), cur: nextMs.cur, goal: nextMs.goal, tab: 'goals', reward: nextMs.m.reward } : null;
+    const show = (c || item) && !(s.tutorial && s.tutorial.active) && !TU.el && !s.over;
     if (!show) { if (TU.pathEl) { TU.pathEl.remove(); TU.pathEl = null; } return; }
     if (!TU.pathEl) { TU.pathEl = document.createElement('div'); TU.pathEl.id = 'path-box'; document.getElementById('main').appendChild(TU.pathEl); }
+    if (item) {
+      const key = ['it', item.kick, item.name, item.cur, item.goal].join('|');
+      if (TU.pathEl.dataset.key === key) return;
+      const fresh = TU.pathEl.dataset.name !== item.name;
+      TU.pathEl.dataset.key = key; TU.pathEl.dataset.name = item.name; delete TU.pathEl.dataset.idx;
+      TU.pathEl.innerHTML = `<div class="pb-ico">${ST.icon(item.icon)}</div>
+        <div class="pb-body"><div class="pb-kick">${item.kick}</div><b class="pb-name">${item.name}</b>
+          <div class="pb-meta"><span class="pb-bar"><i style="width:${Math.round(100 * Math.min(1, item.cur / item.goal))}%"></i></span><span class="pb-num">${item.cur}/${item.goal}</span>${item.reward ? rewardChips(item.reward) : ''}</div></div>
+        <div class="pb-btns"><button class="btn small" data-path="book">${ST.icon('goal')} ${T('pinOpen')}</button>${pin ? `<button class="btn small icon" data-path="unpin" ${ST.UI.tip(T('bkUnpinTip'))}>${ST.icon('close')}</button>` : ''}</div>`;
+      TU.pathEl.querySelector('[data-path=book]').onclick = e => { e.stopPropagation(); ST.UI.openBook(item.tab); };
+      const un = TU.pathEl.querySelector('[data-path=unpin]');
+      if (un) un.onclick = e => { e.stopPropagation(); f.pin = null; ST.Audio.sfx('click'); renderPath(s); };
+      if (fresh) { TU.pathEl.classList.remove('pb-new'); void TU.pathEl.offsetWidth; TU.pathEl.classList.add('pb-new'); }
+      return;
+    }
+    delete TU.pathEl.dataset.name;
     const key = [c.idx, c.cur, c.goal, c.ready, JSON.stringify(ST.Path.need(s, f, c.st.id))].join('|');
     if (TU.pathEl.dataset.key === key) return;
     const fresh = TU.pathEl.dataset.idx != null && +TU.pathEl.dataset.idx !== c.idx;
