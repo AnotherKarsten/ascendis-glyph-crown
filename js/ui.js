@@ -1257,34 +1257,21 @@
       cv.dataset.scene = 'ev:' + scene; cv.dataset.kind = kind; delete cv.dataset.t0;
       cv.dataset.nofade = '1'; if (extra) Object.assign(cv.dataset, extra); else delete cv.dataset.tone;
     };
-    // Piratenabwehr: wer mitkämpft (Schild, Batterie, Raketen, Schiffe) und wie es ausgeht, für die Szene
-    // Angekündigter Überfall (raid) nutzt die Bilder der Piratenabwehr
-    const scId = r.id === 'raid' ? 'pirates' : r.id, scOpt = r.id === 'raid' ? (r.opt === 'pay' ? 'pay' : 'fight') : r.opt;
-    const pirFight = scId === 'pirates' && scOpt === 'fight';
-    const force = pirFight && r.params.force ? Object.assign({}, r.params.force, { won: r.variant === 'won' }) : null;
-    if (force) cv.dataset.extra = JSON.stringify(force); else delete cv.dataset.extra;
+    // Angekündigter Überfall (raid) nutzt die Bilder der Piraten. Kämpfen führt bei beiden zur echten Schlacht am Rundenende und kommt nicht hierher
+    const scId = r.id === 'raid' ? 'pirates' : r.id, scOpt = r.opt;
+    delete cv.dataset.extra;
     // Phase 1: Zwischenszene
-    const dur = pirFight ? 4600 : r.chance ? 3400 : 2300;
+    const dur = r.chance ? 3400 : 2300;
     modal.classList.add('locked');
     box.classList.add('phase');
     sub.innerHTML = `${I('event')} ${optLabel} · ${esc(pl.name)}`;
-    const withFleet = force && Object.keys(force.ships || {}).length;
-    box.querySelector('.lead').outerHTML = `<p class="lead ev-phase-text"><span class="ev-live"></span>${T('evp_' + r.id + '_' + r.opt + (withFleet ? '_fleet' : ''), ep)}</p>`;
+    box.querySelector('.lead').outerHTML = `<p class="lead ev-phase-text"><span class="ev-live"></span>${T('evp_' + r.id + '_' + r.opt, ep)}</p>`;
     box.querySelector('.event-opts').outerHTML = `<div class="ev-phase-bar"><div class="ev-progress"><i style="animation-duration:${dur}ms"></i></div>
       <button class="btn small ghost" data-action="event-skip">${I('next')} ${T('evSkip')}</button></div>`;
     setScene('phase', scId + '_' + scOpt);
     cv.dataset.action = 'event-skip';
-    ST.Audio.sfx(pirFight ? 'alarm' : 'select');
-    // Gefecht in der Szene: Hintergrundmusik ganz aus, nur Kampfgeräusche
-    if (pirFight) ST.Audio.dimMusic(0);
+    ST.Audio.sfx('select');
     const beats = [];
-    if (pirFight) {
-      const L = 4600, f = force || {}, snd = (ms, n) => beats.push(setTimeout(() => ST.Audio.sfx(n), ms));
-      [350, 1000, 1700, 2500, 3300].forEach(ms => snd(ms, 'laser'));
-      for (let i = 0; i < Math.min(6, f.mis || 0); i++) snd(500 + i * 320, 'torpedo');
-      if (f.shd) [800, 2100, 3000].forEach(ms => snd(ms, 'shieldhit'));
-      (f.won === false ? [0.6] : [0.42, 0.62, 0.8]).forEach(k => snd(k * L, 'explosion'));
-    }
     if (r.id === 'anomaly' && r.opt === 'probe') [600, 1500, 2400].forEach(ms => beats.push(setTimeout(() => ST.Audio.sfx('select'), ms)));
     return seqPromise(res => {
       const prev = UI.modalCleanup;
@@ -2530,7 +2517,7 @@
     const body = lab.length || pre || waitL.length ? lab.map(row).join('') + (pre ? row(pre) : '') + waitL.map(row).join('') : `<div class="sub lab-empty">${T('labEmpty')}</div>`;
     const slotTip = T('labSlotsTip', { base: parts.base, labs: parts.labs, lv: parts.labLv, per: G.LAB_PER_SLOT, rank: parts.rank, rk: G.RANK_SLOT, bonus: parts.bonus }) + `<br><span class="sub">${T('lsClick')}</span>`;
     const pips = Array.from({ length: slots }, (_, i) => `<i class="${i < lab.length ? 'on' : ''}"></i>`).join('');
-    return `<div class="lab-panel ${compact ? 'compact' : ''}"><div class="lab-head">${I('flask')}<b>${T('labTitle')}</b><button class="lab-slots ${UI.labSlotInfo ? 'on' : ''}" data-action="lab-slots-info" ${tip(slotTip)}>${pips}<small>${T('labSlotsN', { n: lab.length, m: slots })}</small>${I('help')}</button>${waitL.length ? `<span class="count wait" ${tip(T('labWaitingTip'))}>${T('labWaitingN', { n: waitL.length })}</span>` : ''}<span class="sub grow">${T('labHint', focusCostArgs())}</span>${(() => { const t = G.factionTotals(s, 0); return t.labCost ? `<span class="lab-cost" ${tip(T('labCostTip', { n: fmt(t.labCost, 1), pct: Math.round(G.LAB_FOCUS_COST * 100) }))}>${I('research')}−${fmt(t.labCost, 1)}</span>` : ''; })()}${(() => { const n = G.patentKeys(s, 0).length, m = G.patentMedal(n); return `<button class="lab-pats t${m}" data-action="empire-tab" data-tab="patents" ${tip(T('pmLabTip', { n }) + (m ? ' · ' + T('pm_' + m) : ''))}>${I('patent')}<b>${n}</b></button>`; })()}</div>${UI.labSlotInfo ? labSlotInfo(s, f, parts, slots) : ''}<div class="lab-rows">${body}</div></div>`;
+    return `<div class="lab-panel ${compact ? 'compact' : ''}"><div class="lab-head">${I('flask')}<b>${T('labTitle')}</b><button class="lab-slots ${UI.labSlotInfo ? 'on' : ''}" data-action="lab-slots-info" ${tip(slotTip)}>${pips}<small>${T('labSlotsN', { n: lab.length, m: slots })}</small>${I('help')}</button>${waitL.length ? `<span class="count wait" ${tip(T('labWaitingTip'))}>${T('labWaitingN', { n: waitL.length })}</span>` : ''}<span class="sub grow">${T('labHint', focusCostArgs())}</span>${(() => { const t = G.factionTotals(s, 0); return t.labCost ? `<span class="lab-cost" ${tip(T('labCostTip', { n: fmt(t.labCost, 1), pct: Math.round(G.LAB_FOCUS_COST * 100) }))}>${I('research')}−${fmt(t.labCost, 1)}</span>` : ''; })()}${(() => { const n = G.patentKeys(s, 0).length, m = G.patentMedal(n); return `<button class="lab-pats t${m}" data-action="empire-tab" data-tab="patents" ${tip(T('pmLabTip', { n }) + (m ? ' · ' + T('pm_' + m) : ''))}>${I('patent')}<b>${n}</b></button>`; })()}<button class="btn small icon lab-help" ${tip(T('invExplain'))}>${I('help')}</button></div>${UI.labSlotInfo ? labSlotInfo(s, f, parts, slots) : ''}<div class="lab-rows">${body}</div></div>`;
   }
   // Aufklappbare Erklärung der Laborplätze: woher sie kommen, was schon erreicht ist, was als Nächstes fehlt
   function labSlotInfo(s, f, parts, slots) {

@@ -1784,6 +1784,7 @@ body.turn-running #news-ticker { opacity: 0.3; }
 .lab-slots i.on { background: #ffd36b; box-shadow: 0 0 6px rgba(255,214,107,0.7); }
 .lab-slots small { margin-left: 4px; color: #ffe08a; font-size: 11px; white-space: nowrap; }
 .lab-head .count.wait { background: rgba(140,160,200,0.2); color: #c8d2e6; white-space: nowrap; }
+.lab-head .lab-help { flex: none; }
 .lab-row.queue { opacity: 0.72; border-left-style: dashed; }
 .lab-row.queue .lab-line { color: #aab4c8; }
 .lab-row.queue .bar.lab i { background: #7d889e; }
