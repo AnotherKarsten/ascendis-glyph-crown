@@ -184,7 +184,9 @@
         if (want && G.enqueue(state, pl, 'tier', 'tier')) { if (gate) pl.queue.unshift(pl.queue.pop()); return; }
       } }
     // Ruinen ausgraben
-    if (pl.ruin && pl.ruin.stage < 3 && G.rand(state) < 0.5) { const d = G.digOption(state, pl); if (d && d.possible && d.affordable && G.enqueue(state, pl, 'dig', 'dig')) return; }
+    // Die dritte Grabung weckt einen Wächter: nur, wenn eine eigene Flotte ihn wahrscheinlich schlägt
+    const sealOk = () => pl.ruin.stage < 2 || !ST.Story || !ST.Story.sealStrength || Math.max(0, ...state.fleets.filter(x => x.owner === f.id && G.fleetArmed(x)).map(x => G.fleetPower(state, x))) >= ST.Story.sealStrength(state) * 1.2;
+    if (pl.ruin && pl.ruin.stage < 3 && G.rand(state) < 0.5 && sealOk()) { const d = G.digOption(state, pl); if (d && d.possible && d.affordable && G.enqueue(state, pl, 'dig', 'dig')) return; }
     // Weltwunder: reiche, friedliche Planeten bauen gelegentlich eines
     if (pl.pop >= 6 && G.bl(pl, 'factory') >= 1 && (!atWar || G.rand(state) < 0.4)) {
       const w = G.wonderOption(state, pl);
@@ -468,6 +470,25 @@
       const k = { cautious: 1.6, prudent: 1.3, reckless: 1.05, manic: 0.9 }[trait(f, 'tactics', 'prudent')] || 1.3;
       const best = myMil().filter(x => x.dest == null && !x.order && x.systemId != null).sort((a, b) => G.fleetPower(state, b) - G.fleetPower(state, a))[0];
       if (best && G.fleetPower(state, best) >= mo.hp * k && !threats.length) { best.order = { type: 'guardian', sysId: mo.sysId }; G.setDestination(state, best, mo.sysId); }
+    }
+
+    // Wächter an geöffneten Siegeln: mit guter Siegchance angreifen (stehen bleiben heißt kämpfen), sonst Abstand halten
+    if (ST.Story && ST.Story.sealGuards) {
+      const guards = ST.Story.sealGuards(state).filter(p => f.explored.includes(p.systemId));
+      for (const fl of myMil()) if (fl.order && fl.order.type === 'sealguard' && !guards.some(p => p.systemId === fl.order.sysId)) fl.order = null;
+      for (const pl of guards) {
+        const here = state.fleets.filter(x => x.owner === f.id && x.systemId === pl.systemId && x.dest == null && !(x.order && x.order.type === 'sealguard'));
+        const odds = (here.length || myMil().some(x => x.order && x.order.type === 'sealguard' && x.order.sysId === pl.systemId)) ? null : 0;
+        const need = { cautious: 0.75, prudent: 0.6, reckless: 0.45, manic: 0.35 }[trait(f, 'tactics', 'prudent')] || 0.6;
+        if (here.length && ST.Story.sealOdds(state, f.id, pl) < need) {
+          const away = G.ownedSystems(state, f.id).filter(sy => sy.id !== pl.systemId && !ST.Story.sealGuardAt(state, sy.id));
+          for (const x of here) { if (away.length) G.setDestination(state, x, nearest(away, x).id); x.order = null; }
+        } else if (odds === 0 && !threats.length && G.inRange(state, f.id, state.systems[pl.systemId])) {
+          const k = { cautious: 1.6, prudent: 1.3, reckless: 1.05, manic: 0.9 }[trait(f, 'tactics', 'prudent')] || 1.3;
+          const best = myMil().filter(x => x.dest == null && !x.order && x.systemId != null).sort((a, b) => G.fleetPower(state, b) - G.fleetPower(state, a))[0];
+          if (best && G.fleetPower(state, best) >= pl.ruin.guard.hp * k) { best.order = { type: 'sealguard', sysId: pl.systemId }; G.setDestination(state, best, pl.systemId); }
+        }
+      }
     }
 
     // Auftrag der Chronik „Wache halten“: eine freie Kampfflotte bezieht Posten

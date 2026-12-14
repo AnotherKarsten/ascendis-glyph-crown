@@ -8,7 +8,12 @@
     t0: 0, introLen: 4.6, started: false, shown: 0,
     par: [0, 0], parT: [0, 0], last: 0,
     shoot: null, nextShoot: 4,
+    // Vorspann (nur beim ersten Titelaufruf), Farbe der Heimatwelt, Anflug beim Spielstart
+    film: false, filmEnd: 7.6, tint: [0.3, 0.64, 1], tintT: [0.3, 0.64, 1], dive: null, fx: null, fxCtx: null,
   };
+  // Zeitplan des Vorspanns in Sekunden: Glyphen zünden um die ferne Welt, dann fährt die Kamera heran
+  const FILM = { ring: 1.0, ringFull: 3.4, dollyA: 4.5, dollyB: 6.9 };
+  const DIVE_LEN = 1.9;
 
   // ---------- GLSL-Bausteine ----------
   const NOISE = `
@@ -149,7 +154,7 @@
   const VS_BODY = `attribute vec2 a; uniform vec2 uC; uniform float uR; uniform vec2 uRes; uniform float uPad;
     void main() { vec2 px = uC + a * uR * uPad; gl_Position = vec4(px / uRes * 2.0 - 1.0, 0.0, 1.0); }`;
   const FS_PLANET = `precision highp float;
-    uniform vec2 uC; uniform float uR; uniform vec3 uL; uniform float uRot; uniform float uCRot; uniform float uTilt; uniform float uAlpha;
+    uniform vec2 uC; uniform float uR; uniform vec3 uL; uniform float uRot; uniform float uCRot; uniform float uTilt; uniform float uAlpha; uniform vec3 uTint;
     uniform sampler2D uSurf; uniform sampler2D uAux; uniform vec2 uTexel;
     vec2 sph(vec3 q) { return vec2(fract(atan(q.z, q.x) / 6.2831853), asin(clamp(q.y, -1.0, 1.0)) / 3.1415927 + 0.5); }
     void main() {
@@ -164,6 +169,7 @@
       float g = max(d - 1.0, 0.0);
       float halo = (exp(-g * 11.0) * 0.55 + exp(-g * 38.0) * 0.6) * (limbLit + back * 0.7);
       vec3 haloC = mix(vec3(1.0, 0.55, 0.3), vec3(0.32, 0.58, 1.0), clamp(limbLit * 1.4 - back * 0.3, 0.0, 1.0));
+      haloC = mix(haloC, uTint, 0.45 * clamp(limbLit, 0.0, 1.0));
       vec3 glow = haloC * halo;
       vec3 col = vec3(0.0); float m = 0.0;
       if (d < 1.0) {
@@ -200,10 +206,11 @@
         cloudC *= mix(vec3(1.0), vec3(1.3, 0.75, 0.5), term * 0.8);
         col = mix(lit, cloudC, cl);
         float night = smoothstep(0.06, -0.18, difS);
-        col += vec3(1.0, 0.7, 0.36) * ax.g * night * (1.0 - cl * 0.85) * 1.6;
+        col += mix(vec3(1.0, 0.7, 0.36), uTint, 0.55) * ax.g * night * (1.0 - cl * 0.85) * 1.6;
         float fres = pow(1.0 - n.z, 2.6);
         float atmLit = clamp(difS + 0.25, 0.0, 1.0);
         vec3 atmC = mix(vec3(1.0, 0.5, 0.25), vec3(0.35, 0.62, 1.0), smoothstep(0.0, 0.45, difS + 0.1));
+        atmC = mix(atmC, uTint, 0.3 * smoothstep(0.0, 0.45, difS + 0.1));
         col += atmC * fres * (atmLit * 1.3 + back * 0.8);
         col = mix(col, vec3(0.32, 0.5, 0.9) * atmLit, 0.07 * atmLit);
         col = 1.0 - exp(-col * 1.5);
@@ -361,14 +368,23 @@
     if (!c || !c.isConnected) return;
     if (!S.ok) { if (S.failed) return fallback(now); if (!initGL()) return fallback(now); }
     if (!S.started) { S.t0 = now; S.started = true; }
+    // Vorspann erst starten, wenn die Oberfläche gebacken ist: Bild, Schrift und Uhr laufen dann gleich
+    if (S.filmPending) { S.filmPending = false; S.t0 = now = performance.now(); startFilm(); }
     const gl = S.gl;
     resize();
-    const t = (now - S.t0) / 1000;
+    // S.hold / S.dive.p: feste Zeit bzw. feste Anflugstufe für Bildschirmfotos (tools/title-shots.js)
+    const t = S.hold != null ? S.hold : (now - S.t0) / 1000;
     const dt = Math.min(0.1, (now - (S.last || now)) / 1000); S.last = now;
     // Mausparallaxe weich nachführen
     const f = 1 - Math.exp(-dt * 3);
     S.par[0] += (S.parT[0] - S.par[0]) * f; S.par[1] += (S.parT[1] - S.par[1]) * f;
+    if (S.film && t > S.filmEnd + 0.6) endFilm();
     const it = t / S.introLen;
+    // Kamerafahrt: im Vorspann klein und mittig, danach an den gewohnten Platz
+    const dk = S.film ? smooth(FILM.dollyA, FILM.dollyB, t) : 1;
+    // Anflug: die Kamera stürzt auf die Welt zu
+    const dv = S.dive ? (S.dive.p != null ? S.dive.p : Math.min(1, (now - S.dive.t0) / 1000 / DIVE_LEN)) : 0;
+    for (let i = 0; i < 3; i++) S.tint[i] += (S.tintT[i] - S.tint[i]) * (1 - Math.exp(-dt * 4));
     const fade = smooth(0, 0.35, it);
     // Sonnenaufgang: das Licht wandert von hinter dem Planeten nach vorn
     const sweep = (1 - ease(it * 1.05)) * -2.3;
@@ -379,8 +395,13 @@
     // Planet gleitet weich zur Seite, wenn sich die Menübreite ändert
     if (S.cx == null || Math.abs(S.cx - lay.cx) > S.w) S.cx = lay.cx; else S.cx += (lay.cx - S.cx) * (1 - Math.exp(-dt * 4));
     lay.cx = S.cx;
-    const R = lay.R * (0.93 + 0.07 * ease(it));
-    const pc = [lay.cx - S.par[0] * 16 * S.dpr, lay.cy + S.par[1] * 10 * S.dpr];
+    const fly = Math.pow(dv, 2.4);
+    const R = lay.R * (0.93 + 0.07 * ease(it)) * (0.2 + 0.8 * dk) * (1 + fly * 4.5);
+    const mid = smooth(0, 0.7, dv);
+    const pc = [lay.cx * dk + S.w * 0.5 * (1 - dk), lay.cy * dk + S.h * 0.56 * (1 - dk)];
+    pc[0] += (S.w * 0.5 - pc[0]) * mid; pc[1] += (S.h * 0.5 - pc[1]) * mid;
+    pc[0] -= S.par[0] * 16 * S.dpr; pc[1] += S.par[1] * 10 * S.dpr;
+    S.pc = pc; S.R = R;
 
     gl.viewport(0, 0, S.w, S.h);
     gl.disable(gl.BLEND);
@@ -412,7 +433,8 @@
     // Sterne (additiv)
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
     const sp = S.progs.star; gl.useProgram(sp.p);
-    gl.uniform2f(sp.u.uPar, -S.par[0], S.par[1]); gl.uniform1f(sp.u.uT, t); gl.uniform1f(sp.u.uDpr, S.dpr); gl.uniform1f(sp.u.uFade, smooth(0, 0.3, it));
+    const drift = (1 - dk) * 6 + fly * 30;
+    gl.uniform2f(sp.u.uPar, -S.par[0] - drift, S.par[1] + drift * 0.25); gl.uniform1f(sp.u.uT, t); gl.uniform1f(sp.u.uDpr, S.dpr); gl.uniform1f(sp.u.uFade, smooth(0, 0.3, it));
     gl.bindBuffer(gl.ARRAY_BUFFER, S.bufs.stars);
     const la = gl.getAttribLocation(sp.p, 'aS'), lc = gl.getAttribLocation(sp.p, 'aC');
     gl.enableVertexAttribArray(la); gl.enableVertexAttribArray(lc);
@@ -430,6 +452,105 @@
     if (mz < 0) drawMoon(gl, moon, L, t, moonAlpha);
     drawPlanet(gl, pc, R, L, t, smooth(0.02, 0.3, it) * lay.alpha);
     if (mz >= 0) drawMoon(gl, moon, L, t, moonAlpha);
+    drawFx(t, dv);
+  }
+
+  // ---------- Zweite Ebene (2D): Glyphenring im Vorspann, Lichtstreifen beim Anflug ----------
+  function fxCanvas() {
+    if (!S.fx) { S.fx = document.createElement('canvas'); S.fx.id = 'title-fx'; S.fxCtx = S.fx.getContext('2d'); }
+    const root = document.getElementById('title');
+    if (root && S.fx.parentNode !== root) root.appendChild(S.fx);
+    if (S.fx.width !== S.w || S.fx.height !== S.h) { S.fx.width = S.w; S.fx.height = S.h; }
+    return S.fxCtx;
+  }
+  // Kantige Glyphe wie auf den Steinen der Ithraner (jede Saat anders)
+  function glyph(ctx, x, y, s, a, seed) {
+    let k = seed * 9301 + 49297;
+    const r = () => { k = (k * 9301 + 49297) % 233280; return k / 233280; };
+    ctx.save(); ctx.translate(x, y); ctx.globalAlpha = a; ctx.lineWidth = Math.max(1, s * 0.2); ctx.lineCap = 'round';
+    ctx.beginPath(); const a0 = r() * 6.283; ctx.arc(0, 0, s, a0, a0 + 3.4); ctx.stroke();
+    for (let i = 0; i < 3; i++) { const b0 = r() * 6.283, b1 = b0 + 1 + r() * 2, q = r(); ctx.beginPath(); ctx.moveTo(Math.cos(b0) * s * q, Math.sin(b0) * s * q); ctx.lineTo(Math.cos(b1) * s, Math.sin(b1) * s); ctx.stroke(); }
+    ctx.restore();
+  }
+  function drawFx(t, dv) {
+    const ring = S.film && t < FILM.dollyB + 0.4, streak = dv > 0;
+    if (!ring && !streak) { if (S.fx && S.fxUsed) { S.fxCtx.clearRect(0, 0, S.fx.width, S.fx.height); S.fxUsed = false; } return; }
+    const ctx = fxCanvas(); S.fxUsed = true;
+    ctx.clearRect(0, 0, S.w, S.h);
+    const cx = S.pc[0], cy = S.h - S.pc[1];
+    if (ring) {
+      // Krone aus 24 Glyphen: zünden nacheinander, leuchten auf, weiten sich beim Heranfahren und verblassen
+      const N = 24, open = smooth(FILM.dollyA, FILM.dollyB, t), rad = S.R * (1.75 + open * 1.6), spin = t * 0.05;
+      const pulse = smooth(FILM.ringFull, FILM.ringFull + 0.3, t) * (1 - smooth(FILM.ringFull + 0.3, FILM.ringFull + 1.4, t));
+      ctx.strokeStyle = '#ffd98a'; ctx.shadowColor = 'rgba(255,200,110,0.9)'; ctx.shadowBlur = 12 * S.dpr;
+      for (let i = 0; i < N; i++) {
+        const on = smooth(FILM.ring + i * 0.09, FILM.ring + i * 0.09 + 0.35, t);
+        const a = on * (0.75 + 0.25 * Math.sin(t * 2.4 + i) + pulse * 0.6) * (1 - open);
+        if (a <= 0.01) continue;
+        const ang = -Math.PI / 2 + i / N * 6.283 + spin;
+        glyph(ctx, cx + Math.cos(ang) * rad, cy + Math.sin(ang) * rad, (5 + (i % 3)) * S.dpr * (1 + pulse * 0.25), Math.min(1, a), 300 + i);
+      }
+      // feiner Kreis, der die Glyphen verbindet
+      const ca = smooth(FILM.ringFull - 0.4, FILM.ringFull + 0.2, t) * (1 - open) * (0.35 + pulse * 0.5);
+      if (ca > 0.01) { ctx.globalAlpha = ca; ctx.lineWidth = 1.2 * S.dpr; ctx.beginPath(); ctx.arc(cx, cy, rad * 0.86, 0, 6.283); ctx.stroke(); ctx.globalAlpha = 1; }
+      ctx.shadowBlur = 0;
+    }
+    if (streak) {
+      // Sterne ziehen zu Lichtstreifen aus, je näher die Welt kommt
+      const k = Math.pow(dv, 1.6), n = 140;
+      let seed = 77;
+      const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+      ctx.lineCap = 'round';
+      for (let i = 0; i < n; i++) {
+        const ang = rnd() * 6.283, r0 = (0.15 + rnd() * 0.9) * Math.max(S.w, S.h) * 0.6, sp = 0.4 + rnd();
+        const r1 = r0 * (1 + k * 1.8 * sp), r2 = r1 + k * k * S.h * 0.5 * sp;
+        ctx.strokeStyle = `rgba(${200 + rnd() * 55 | 0},${215 + rnd() * 40 | 0},255,${Math.min(1, k * 1.4) * (0.35 + rnd() * 0.6)})`;
+        ctx.lineWidth = (0.8 + rnd() * 1.6) * S.dpr;
+        ctx.beginPath(); ctx.moveTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1); ctx.lineTo(cx + Math.cos(ang) * r2, cy + Math.sin(ang) * r2); ctx.stroke();
+      }
+    }
+  }
+
+  // ---------- Vorspann steuern ----------
+  function endFilm() {
+    if (!S.film) return;
+    S.film = false;
+    const root = document.getElementById('title'); if (!root) return;
+    root.classList.remove('film');
+    const f = root.querySelector('.film-layer'); if (f) f.remove();
+  }
+  // Klick oder Taste: sofort zum Menü (Kamera springt ans Ende der Fahrt)
+  function skip() {
+    if (!S.film) return;
+    S.filmPending = false;
+    S.t0 = performance.now() - (S.filmEnd + 1) * 1000;
+    const root = document.getElementById('title');
+    endFilm();
+    if (root) { root.classList.remove('enter', 'intro'); void root.offsetWidth; root.classList.add('enter'); }
+  }
+  // Farbe des Volkes auf die Heimatwelt legen (Lichthof, Stadtlichter, Atmosphäre)
+  function tint(hex) {
+    const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || ''); if (!m) return;
+    S.tintT = [parseInt(m[1], 16) / 255, parseInt(m[2], 16) / 255, parseInt(m[3], 16) / 255];
+  }
+  // Anflug auf die Heimat: Karte fliegt weg, Kamera stürzt auf die Welt, Lichtblitz; danach startet das Spiel
+  function dive() {
+    const root = document.getElementById('title');
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!root || !S.canvas || !S.canvas.isConnected || reduce || S.dive) return Promise.resolve();
+    endFilm();
+    S.dive = { t0: performance.now() };
+    root.classList.add('dive');
+    let fl = document.getElementById('dive-flash');
+    if (!fl) { fl = document.createElement('div'); fl.id = 'dive-flash'; document.body.appendChild(fl); }
+    fl.className = 'on';
+    if (ST.Audio) ST.Audio.jingle('ascend', true);
+    return new Promise(res => setTimeout(() => {
+      S.dive = null; root.classList.remove('dive');
+      // Blitz klingt über dem Spiel aus
+      fl.className = 'off'; setTimeout(() => fl.remove(), 1200);
+      res();
+    }, DIVE_LEN * 1000));
   }
 
   function drawPlanet(gl, c, R, L, t, alpha) {
@@ -442,6 +563,7 @@
     gl.uniform1f(p.u.uCRot, t * 0.0011);
     gl.uniform1f(p.u.uTilt, 0.38);
     gl.uniform1f(p.u.uAlpha, alpha);
+    gl.uniform3f(p.u.uTint, S.tint[0], S.tint[1], S.tint[2]);
     gl.uniform2f(p.u.uTexel, S.texel[0], S.texel[1]);
     quad(gl, p);
     gl.activeTexture(gl.TEXTURE0);
@@ -458,6 +580,7 @@
   const FALLBACK_PLANET = { id: 9001, seed: 4242, type: 'terran', owner: 0, pop: 12 };
   function fallback(now) {
     const c = S.canvas; if (!c.isConnected) return;
+    if (S.filmPending) { S.filmPending = false; endFilm(); }
     if (!S.ctx2d) { S.ctx2d = c.getContext('2d'); }
     if (!S.ctx2d) return;
     resize();
@@ -484,10 +607,28 @@
     // Beim ersten Mal das ganze Intro, danach nur ein kurzes Einblenden
     const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     S.started = true; S.last = 0;
-    S.t0 = performance.now() - (S.shown++ > 0 || reduce ? S.introLen * 0.72 * 1000 : 0);
-    S.nextShoot = 5;
-    return S.shown === 1 && !reduce;
+    const first = S.shown++ === 0 && !reduce;
+    S.film = first; S.introLen = first ? FILM.dollyB : 4.6;
+    S.t0 = performance.now() - (first ? 0 : S.introLen * 0.72 * 1000);
+    S.nextShoot = first ? 9 : 5;
+    root.classList.toggle('film', first);
+    S.filmPending = first;
+    if (first) {
+      const go = e => { if (e.type === 'keydown' && ['Shift', 'Control', 'Alt', 'Meta', 'Tab'].includes(e.key)) return; skip(); window.removeEventListener('pointerdown', go, true); window.removeEventListener('keydown', go, true); };
+      window.addEventListener('pointerdown', go, true); window.addEventListener('keydown', go, true);
+    }
+    return first;
+  }
+  // Breitbild-Balken, Titelschrift unter der Glyphenkrone, leiser Hinweis zum Überspringen; Karte neu einblenden (Zeitplan ab jetzt)
+  function startFilm() {
+    const root = document.getElementById('title'); if (!root || !S.film) return;
+    {
+      const f = document.createElement('div'); f.className = 'film-layer'; f.setAttribute('aria-hidden', 'true');
+      f.innerHTML = `<i class="bar top"></i><i class="bar bot"></i><div class="film-logo"><b>${'ASCENDIS'.split('').map((c, i) => `<em style="--i:${i}">${c}</em>`).join('')}</b><span>GLYPH CROWN</span></div><small class="film-skip">${ST.T('tmSkip')}</small>`;
+      root.appendChild(f);
+      root.classList.remove('enter'); void root.offsetWidth; root.classList.add('enter');
+    }
   }
 
-  ST.TitleScene = { mount, frame, S };
+  ST.TitleScene = { mount, frame, S, skip, tint, dive, film: () => S.film };
 })();

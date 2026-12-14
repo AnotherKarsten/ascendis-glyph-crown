@@ -255,6 +255,12 @@
       pl.ruin = { reward: rewards[i % rewards.length], stage: 0 };
     }
   }
+  // Ein erwachter Siegelwächter sperrt die Werft seiner Welt. Hat das Volk keine andere Werft, bleibt sie offen,
+  // damit es nie ohne Möglichkeit dasteht, Schiffe gegen ihn zu bauen (neue Schiffe stehen dann aber im System des Wächters)
+  function yardGuarded(state, pl) {
+    if (!pl.ruin || !pl.ruin.guard) return false;
+    return state.planets.some(p => p !== pl && p.owner === pl.owner && bl(p, 'shipyard') > 0 && !(p.ruin && p.ruin.guard));
+  }
   function digCost(pl) { return { ind: 50 + 45 * pl.ruin.stage, ore: 10 + 10 * pl.ruin.stage, crystal: 5 * pl.ruin.stage }; }
   function digOption(state, pl) {
     if (!pl.ruin || pl.owner == null || pl.ruin.stage >= 3) return null;
@@ -267,17 +273,24 @@
     const r = pl.ruin; r.stage++;
     const extra = { planetId: pl.id, ruin: true };
     if (r.stage === 3) {
-      let detail = '';
-      if (['weapons', 'drive', 'defense', 'planetary'].includes(r.reward)) {
-        f.research.levels[r.reward] = Math.min(D.TECH_MAX, lvl(f, r.reward) + 1); detail = r.reward;
-      } else if (r.reward === 'ship') {
-        addShipsToSystem(state, f.id, pl.systemId, 'battleship', 1); addShipsToSystem(state, f.id, pl.systemId, 'cruiser', 1);
-      } else { f.ore += 200; f.crystal += 150; }
-      message(state, f.id, 'msgDig3', { planet: pl.name, reward: r.reward, branch: detail || undefined }, extra);
+      // Die dritte Stufe öffnet ein Siegel: Ein Wächter erwacht und gibt das Artefakt erst nach seinem Sieg frei
+      if (ST.Story && state.story) ST.Story.wakeSealGuard(state, f, pl);
+      else ruinArtifact(state, f, pl);
     } else if (ST.Story) ST.Story.onDig(state, f, pl);
     else message(state, f.id, 'msgDig1', { planet: pl.name, reward: r.reward }, extra);
   }
 
+  // Das Artefakt einer Ruine geht an den, der es birgt (bei einem Siegel: wer den Wächter bezwingt)
+  function ruinArtifact(state, f, pl, key) {
+    const r = pl.ruin; let detail = '';
+    if (['weapons', 'drive', 'defense', 'planetary'].includes(r.reward)) {
+      f.research.levels[r.reward] = Math.min(D.TECH_MAX, lvl(f, r.reward) + 1); detail = r.reward;
+    } else if (r.reward === 'ship') {
+      addShipsToSystem(state, f.id, pl.systemId, 'battleship', 1); addShipsToSystem(state, f.id, pl.systemId, 'cruiser', 1);
+    } else { f.ore += 200; f.crystal += 150; }
+    r.by = f.id;
+    message(state, f.id, key || 'msgDig3', { planet: pl.name, reward: r.reward, branch: detail || undefined }, { planetId: pl.id, ruin: true });
+  }
   // Empfohlene Arbeitsverteilung: ausgewogen, aber genug Nahrung für die Bevölkerung
   function defaultAlloc(state, pl) {
     const a = { farm: 0.3, mine: 0.25, industry: 0.3, research: 0.15 };
@@ -989,7 +1002,8 @@
     const yardNeed = D.yardLevel(cls), yardOk = bl(pl, 'shipyard') >= yardNeed;
     // Ruhiger Aufbau: ein Kolonieschiff nach dem anderen, und erst wenn die jüngste Kolonie gewachsen ist
     const colonyWait = cls === 'colony' && ST.Home ? ST.Home.colonyWait(state, f, pl) : null;
-    return { id: cls, cost, reqOk: reqMet(f, s.req) && invented(f, 'ship', cls) && yardOk && forgeOk && !colonyWait && !popShort, req: s.req, affordable: canAfford(f, cost), forgeMissing: !forgeOk,
+    const guardBlock = yardGuarded(state, pl);
+    return { id: cls, cost, reqOk: reqMet(f, s.req) && invented(f, 'ship', cls) && yardOk && forgeOk && !colonyWait && !popShort && !guardBlock, guardBlock, req: s.req, affordable: canAfford(f, cost), forgeMissing: !forgeOk,
       yardNeed, yardMissing: bl(pl, 'shipyard') > 0 && !yardOk, colonyWait, load: ld ? (load === 'full' ? 'full' : 'light') : null, settlers: crew, popNeed, popShort };
   }
   function enqueue(state, pl, kind, id, load) {
@@ -1862,6 +1876,8 @@
       const Q = pl.queue.filter(x => laneOf(pl, x) === lane);
       while (Q.length && ind > 0) {
         const q = Q[0];
+        // Ein erwachter Wächter im Orbit sperrt die Werft dieser Welt
+        if (q.kind === 'ship' && yardGuarded(state, pl)) break;
         const qm = q.kind === 'ship' ? 1 + 0.25 * ebl(pl, 'dock') + D.yardBonus(bl(pl, 'shipyard')).speed + focusFx(state, f, 'buildSpeed') : 1;
         // Material noch unterwegs: Arbeit beginnt, fertig wird der Auftrag erst nach der Lieferung
         const capInd = q.wait > 0 ? q.cost.ind - 0.01 : q.cost.ind;
@@ -2025,7 +2041,7 @@
     migrate, focusOf, focusFx, focusDirty, checkFocus, inventionList, invented, discoveryChance, inventionInfo, inventionRate, labList, setInventionFocus, labQueue, labSlots, labSlotParts, LAB_PER_SLOT, RANK_SLOT, LAB_FOCUS_COST, focusActive, invToFront, invTier, invTurns, INV_TURNS,
     patentHolder, patentMult, PATENT_CUT, PATENT_PTS, PATENT_MEDALS, MEDAL_PTS, patentKeys, patentMedal, patentScore, licenseFee, rivalsOn, invDef, invKey, hasForge, isNeutron, maxMissiles, projectOption, fleetTroops, plaguePossible, plague,
     anchorPossible, anchor, cargoCap, loadMissiles, unloadMissiles, traitOf, isFeud,
-    rand, randInt, pick, dist, newGame, faction, lvl, bl, wonderFx, wonderOption, digOption, techReq, canResearch, redirectResearch, defaultAlloc, maxPop, LORE_CHAPTERS, techMult, maxDef, planetShield, planetAtk, planetTroops,
+    rand, randInt, pick, dist, newGame, faction, lvl, bl, wonderFx, wonderOption, digOption, ruinArtifact, yardGuarded, techReq, canResearch, redirectResearch, defaultAlloc, maxPop, LORE_CHAPTERS, techMult, maxDef, planetShield, planetAtk, planetTroops,
     knownStrength, foodSupply, syncStores, transportInfo, storeCap, canColonize, planetVisible, tfx, perk, hasTech, invadeStrength, visiblePlanets, planetYield, factionTotals, tradeIncome, fleetPower, fleetSpeed, fleetRange, fleetStars, nextStarXp, fleetWear, failRisk, maintenanceAt, VET_XP, sensorRange, fleetShipCount,
     fleetArmed, ownedSystems, inRange, createFleet, addShipsToSystem, removeEmptyFleets, setDestination, etaTurns,
     splitFleet, mergeFleets, moveFleets, updateExploration, isVisible, isExplored, canAfford, reqMet, buildingOption,

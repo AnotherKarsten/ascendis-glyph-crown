@@ -8,7 +8,7 @@
   const MISSIONS = ['beacon', 'guardian', 'archive'];
   const act = n => (n <= 3 ? 1 : n <= 6 ? 2 : 3);
   const CHOICES = ['awaken', 'seal', 'share'];
-  const FX = { awakenRes: 0.2, awakenPop: 0.1, awakenAtt: -25, sealShield: 0.4, sealDef: 0.2, shareRes: 0.08, shareAtt: 30 };
+  const FX = { awakenRes: 0.2, awakenPop: 0.1, awakenAtt: -25, kinSeal: 0.1, sealShield: 0.4, sealDef: 0.2, shareRes: 0.08, shareAtt: 30 };
 
   // ---------- Aufbau ----------
   function init(state) {
@@ -206,17 +206,18 @@
   }
   // Der Wächter als Flotte: ein großer Kern und Begleiter, zusammen so stark wie seine verbliebene Kraft
   const basePow = cls => { const s = D.SHIPS[cls]; return s.atk * 2 + (s.hull + s.shield) * 0.5; };
-  function guardianBattle(state, fid) {
-    const C = ST.Combat, m = state.story.missions.guardian;
+  function guardianBattle(state, fid) { const m = state.story.missions.guardian; return battleVs(state, fid, m.sysId, m.hp); }
+  function battleVs(state, fid, sysId, hp) {
+    const C = ST.Combat;
     ensureGuardian(state);
-    const esc = Math.max(2, Math.min(6, Math.round(m.hp / 150)));
-    const gfl = G.createFleet(state, GUARDIAN, m.sysId, { leviathan: 1, [GRD_ESC]: esc });
+    const esc = Math.max(2, Math.min(6, Math.round(hp / 150)));
+    const gfl = G.createFleet(state, GUARDIAN, sysId, { leviathan: 1, [GRD_ESC]: esc });
     gfl.name = ST.T ? ST.T('grdFleet') : 'Wächter';
-    const b = C.createBattle(state, m.sysId, fid, GUARDIAN);
+    const b = C.createBattle(state, sysId, fid, GUARDIAN);
     b.units = b.units.filter(u => !(u.side === 'D' && u.wing));
     for (const u of b.units) {
       if (u.side !== 'D') continue;
-      const share = u.cls === 'leviathan' ? GRD_CORE : (1 - GRD_CORE) / esc, k = m.hp * share / basePow(u.cls);
+      const share = u.cls === 'leviathan' ? GRD_CORE : (1 - GRD_CORE) / esc, k = hp * share / basePow(u.cls);
       u.atk *= k; u.hullMax *= k; u.hull *= k; u.shieldMax *= k; u.shield *= k;
       if (u.cls === 'leviathan') { u.guardian = true; u.speed *= 0.5; }
     }
@@ -256,16 +257,8 @@
     }
     delete m.order[fid];
     m.tried[fid] = state.turn;
-    const C = ST.Combat, fctx = fleetCtx(fleets);
-    const { b, gfl } = guardianBattle(state, fid);
-    C.aiTactics(state, b, 'D');
-    if (f.isHuman && resolver) await resolver(b, 'A'); else { C.aiTactics(state, b, 'A'); C.runAll(state, b); }
-    // Restkraft des Wächters aus seinen überlebenden Einheiten
-    const gu = b.units.filter(u => u.side === 'D'), full = gu.reduce((a, u) => a + u.hullMax + u.shieldMax, 0), left = gu.reduce((a, u) => a + Math.max(0, u.hull) + Math.max(0, u.shield), 0);
-    const report = C.applyBattle(state, b);
-    state.fleets = state.fleets.filter(x => x !== gfl && x.owner !== GUARDIAN);
-    const lost = report.losses ? (report.losses[fid] || 0) : Object.entries(b.before.A).reduce((a, [c, n]) => a + n - ((report.after.A || {})[c] || 0), 0);
-    const win = b.winner === 'A';
+    const fctx = fleetCtx(fleets);
+    const { win, left, full, lost, report } = await fight(state, f, m.sysId, m.hp, resolver);
     const sys = state.systems[m.sysId].name;
     if (win) { m.hp = 0; completeMission(state, 'guardian', fid, { lost, reportId: report.id }, fctx); }
     else {
@@ -276,16 +269,83 @@
     if (f.isHuman && progress) await progress({ type: 'report', report });
   }
 
+  // Eine Schlacht gegen einen Wächter (Missionsziel oder Siegel): Restkraft aus seinen überlebenden Einheiten
+  async function fight(state, f, sysId, hp, resolver) {
+    const C = ST.Combat, fid = f.id;
+    const { b, gfl } = battleVs(state, fid, sysId, hp);
+    C.aiTactics(state, b, 'D');
+    if (f.isHuman && resolver) await resolver(b, 'A'); else { C.aiTactics(state, b, 'A'); C.runAll(state, b); }
+    const gu = b.units.filter(u => u.side === 'D'), full = gu.reduce((a, u) => a + u.hullMax + u.shieldMax, 0), left = gu.reduce((a, u) => a + Math.max(0, u.hull) + Math.max(0, u.shield), 0);
+    const report = C.applyBattle(state, b);
+    state.fleets = state.fleets.filter(x => x !== gfl && x.owner !== GUARDIAN);
+    const lost = report.losses ? (report.losses[fid] || 0) : Object.entries(b.before.A).reduce((a, [c, n]) => a + n - ((report.after.A || {})[c] || 0), 0);
+    return { win: b.winner === 'A', left, full, lost, report };
+  }
+
+  // ---------- Wächter an geöffneten Siegeln ----------
+  // Die dritte Grabungsstufe öffnet ein Siegel. Ein Wächter erwacht im Orbit: Er sperrt die Werft dieser Welt und greift
+  // jede Flotte an, die im System steht. Das Artefakt gibt es erst nach seinem Sieg, Treffer bleiben. Je später, desto stärker.
+  const avgPower = state => { const tot = state.factions.filter(f => f.alive).map(f => state.fleets.filter(fl => fl.owner === f.id).reduce((a, fl) => a + G.fleetPower(state, fl), 0)); return tot.reduce((a, b) => a + b, 0) / Math.max(1, tot.length); };
+  const sealStrength = state => Math.round(Math.max(120, avgPower(state) * Math.min(0.35, 0.12 + 0.0015 * state.turn)));
+  function wakeSealGuard(state, f, pl) {
+    const hp = sealStrength(state);
+    pl.ruin.guard = { hp, max: hp, turn: state.turn, by: f.id, tried: {} };
+    for (const o of state.factions) if (o.alive && (o.id === f.id || o.explored.includes(pl.systemId)))
+      G.message(state, o.id, o.id === f.id ? 'msgSealGuard' : 'msgSealGuardOther', { planet: pl.name, hp, by: f.id, name: factionName(state, o.id, f.id) || '?' }, { story: true, planetId: pl.id, sysId: pl.systemId, sealGuard: 1 });
+  }
+  const sealGuards = state => state.planets.filter(p => p.ruin && p.ruin.guard);
+  const sealGuardAt = (state, sysId) => state.planets.find(p => p.systemId === sysId && p.ruin && p.ruin.guard) || null;
+  // Beim Rundenende: jede Flotte eines Volks im System eines erwachten Wächters muss kämpfen
+  async function sealBattles(state, fid, resolver, progress) {
+    const f = G.faction(state, fid); if (!f || !f.alive) return;
+    for (const pl of sealGuards(state)) {
+      const g = pl.ruin.guard; g.tried = g.tried || {};
+      const fleets = state.fleets.filter(fl => fl.owner === fid && fl.systemId === pl.systemId && fl.dest == null && G.fleetShipCount(fl) > 0);
+      if (!fleets.length || g.tried[fid] === state.turn) continue;
+      g.tried[fid] = state.turn;
+      const { win, left, full, lost, report } = await fight(state, f, pl.systemId, g.hp, resolver);
+      if (win) {
+        delete pl.ruin.guard;
+        G.ruinArtifact(state, f, pl, 'msgSealGuardWin');
+        for (const o of state.factions) if (o.alive && o.id !== fid && (o.id === pl.owner || o.explored.includes(pl.systemId)))
+          G.message(state, o.id, 'msgSealGuardWon', { planet: pl.name, name: factionName(state, o.id, fid) || '?', lost }, { story: true, planetId: pl.id, sysId: pl.systemId });
+      } else {
+        const before = g.hp;
+        g.hp = Math.max(Math.round(g.max * 0.1), Math.round(g.hp * Math.min(1, left / Math.max(1, full))));
+        G.message(state, fid, 'msgSealGuardFail', { planet: pl.name, lost, dmg: Math.round((before - g.hp) / g.max * 100) }, { story: true, planetId: pl.id, sysId: pl.systemId, lost, reportId: report.id });
+      }
+      if (f.isHuman && progress) await progress({ type: 'report', report });
+    }
+  }
+  // KI: Siegchance gegen einen Siegelwächter (ohne den Spielstand zu ändern)
+  function sealOdds(state, fid, pl) {
+    const C = ST.Combat, keep = state.nextId, cnt = ensureGuardian(state).fleetCounter;
+    const { b, gfl } = battleVs(state, fid, pl.systemId, pl.ruin.guard.hp);
+    C.aiTactics(state, b, 'D'); C.aiTactics(state, b, 'A');
+    const odds = C.winChance(state, b, 'A', 12);
+    state.fleets = state.fleets.filter(x => x !== gfl); state.nextId = keep; state.factions[GUARDIAN].fleetCounter = cnt;
+    return odds;
+  }
+
   // ---------- Die Wahl im Archiv ----------
+  // Wer Kapitel 5 gefunden hat, hat sich dort für Auun oder Oruneth entschieden. Passt die Wahl im Archiv dazu, wirkt sie stärker.
+  function kinPick(state, fid) { const c = state.story && state.story.chapters.find(x => x.n === 5); return c && c.by === fid ? c.pick || null : null; }
+  const popLossRate = (state, fid) => FX.awakenPop * (kinPick(state, fid) === 'a' ? 0.5 : 1);
+  const sealExtra = (state, fid) => (kinPick(state, fid) === 'b' ? FX.kinSeal : 0);
   function choiceFx(state, fid) {
     const f = G.faction(state, fid);
     const mine = state.planets.filter(p => p.owner === fid);
     const pop = mine.reduce((a, p) => a + p.pop, 0);
     const closed = state.planets.filter(p => p.ruin && p.ruin.stage < 3).length;
     const rivals = state.factions.filter(o => o.alive && o.id !== fid).length;
+    const k5 = kinPick(state, fid);
+    const aw = [['+', 'resPct', FX.awakenRes * 100], ['-', 'popLoss', pop * popLossRate(state, fid)], ['-', 'attAll', -FX.awakenAtt]];
+    const se = [['+', 'shieldPct', (FX.sealShield + sealExtra(state, fid)) * 100], ['+', 'defPct', FX.sealDef * 100], ['-', 'ruinsClosed', closed]];
+    if (k5 === 'a') aw.splice(2, 0, ['+', 'kinAwaken']);
+    if (k5 === 'b') se.splice(1, 0, ['+', 'kinSeal', FX.kinSeal * 100]);
     return {
-      awaken: [['+', 'resPct', FX.awakenRes * 100], ['-', 'popLoss', pop * FX.awakenPop], ['-', 'attAll', -FX.awakenAtt]],
-      seal: [['+', 'shieldPct', FX.sealShield * 100], ['+', 'defPct', FX.sealDef * 100], ['-', 'ruinsClosed', closed]],
+      awaken: aw,
+      seal: se,
       share: [['+', 'resPct', FX.shareRes * 100], ['!', 'rivalsRes', rivals, FX.shareRes * 100], ['+', 'attAllUp', FX.shareAtt]],
       _f: f,
     };
@@ -297,11 +357,12 @@
     const f = G.faction(state, fid);
     if (opt === 'awaken') {
       f.storyRes = (f.storyRes || 0) + FX.awakenRes;
-      for (const p of state.planets) if (p.owner === fid) p.pop = Math.max(0.2, p.pop * (1 - FX.awakenPop));
+      for (const p of state.planets) if (p.owner === fid) p.pop = Math.max(0.2, p.pop * (1 - popLossRate(state, fid)));
       for (const o of state.factions) if (o.id !== fid && o.alive) G.adjustAttitude(state, o.id, fid, FX.awakenAtt);
     } else if (opt === 'seal') {
       f.storySeal = true;
-      for (const p of state.planets) if (p.ruin && p.ruin.stage < 3) { p.ruin.stage = 3; p.ruin.sealed = true; p.queue = p.queue.filter(q => q.kind !== 'dig'); }
+      f.storySealExtra = sealExtra(state, fid);
+      for (const p of state.planets) if (p.ruin && (p.ruin.stage < 3 || p.ruin.guard)) { p.ruin.stage = 3; p.ruin.sealed = true; delete p.ruin.guard; p.queue = p.queue.filter(q => q.kind !== 'dig'); }
       for (const p of state.planets) if (p.owner === fid) p.def = Math.min(G.maxDef(state, p), p.def * (1 + FX.sealDef));
     } else {
       st.shared = true;
@@ -313,6 +374,10 @@
   function aiChoice(state, f) {
     const stance = (f.traits && f.traits.stance) || 'defensive', strat = f.traits && f.traits.strategy;
     if (stance === 'peaceful') return 'share';
+    // Passt die eigene Antwort aus Kapitel 5 zu einer Seite, nutzt das Volk den Vorteil, wenn es seiner Haltung nicht widerspricht
+    const k5 = kinPick(state, f.id);
+    if (k5 === 'a' && stance !== 'isolationist') return 'awaken';
+    if (k5 === 'b' && stance !== 'aggressive') return 'seal';
     if (stance === 'aggressive' || stance === 'xenophobic' || strat === 'technologist') return 'awaken';
     if (stance === 'isolationist' || stance === 'defensive') return 'seal';
     return 'share';
@@ -321,7 +386,7 @@
   function researchBonus(state, f) { return (f.storyRes || 0) + (state.story && state.story.shared ? FX.shareRes : 0) + (ST.Ithran ? ST.Ithran.researchBonus(state) : 0); }
   // Relikte der Wächter verstärken Schilde und Abwehr
   const relic = (state, f, k) => (ST.Ithran && state ? ST.Ithran.relicFx(state, f, k) : 0);
-  function shieldMult(f, state) { return (f && f.storySeal ? 1 + FX.sealShield : 1) + relic(state, f, 'shield'); }
+  function shieldMult(f, state) { return (f && f.storySeal ? 1 + FX.sealShield + (f.storySealExtra || 0) : 1) + relic(state, f, 'shield'); }
   function defMult(f, state) { return (f && f.storySeal ? 1 + FX.sealDef : 1) + relic(state, f, 'def'); }
 
   // ---------- Kleine Entscheidungen beim eigenen Fund (je Kapitel zwei Wege) ----------
@@ -468,9 +533,10 @@
   }
 
   ST.Story = {
-    CHAPTERS, SEQ, MISSIONS, CHOICES, FX, act, init, migrate, tick, onDig, check, choose, choiceFx, aiChoice, openMission, targets,
+    CHAPTERS, SEQ, MISSIONS, CHOICES, FX, act, init, migrate, tick, onDig, check, choose, choiceFx, kinPick, aiChoice, openMission, targets,
     siteAt, missionAt, standings, nextStep, known, researchBonus, shieldMult, defMult,
     PICKS, pickFx, pick, echoFor, raceWarnings, race, fleetCtx, captainOf,
     GUARDIAN, ensureGuardian, guardianOdds, orderGuardian, guardianBattles,
+    wakeSealGuard, sealGuards, sealGuardAt, sealBattles, sealOdds, sealStrength,
   };
 })();

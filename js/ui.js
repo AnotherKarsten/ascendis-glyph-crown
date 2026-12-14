@@ -566,6 +566,7 @@
     const steps = [1, 2, 3].map(i => `<span class="dig-step ${r.stage >= i ? 'done' : ''}">${I(i === 3 ? 'wonder' : i === 2 ? 'messages' : 'ruin')}<small>${T('dig_' + i)}</small></span>`).join('<i class="dig-line"></i>');
     let body;
     if (r.sealed) body = `<p>${T('ruinSealed')}</p>`;
+    else if (r.guard) body = `<p class="warn">${T('ruinGuard')}</p><p class="sub">${T('ruinGuardPow', { hp: fmt(r.guard.hp), mine: fmt(Math.max(0, ...s.fleets.filter(fl => fl.owner === 0 && G.fleetArmed(fl)).map(fl => G.fleetPower(s, fl)))) })}</p>`;
     else if (r.stage >= 3) body = `<p>${T('ruinDone', { reward: T('rw_' + r.reward) })}</p>`;
     else if (pl.owner !== 0) body = `<p>${T('ruinForeign')}</p>`;
     else {
@@ -985,8 +986,10 @@
     const steps = [], btns = [];
     if (self) {
       // 1 Dr. Varo aus der Grabung (beim ersten Kapitel stellt sie Seht gleich mit vor)
-      const say = T('varo_' + n) + (introSeht ? ' ' + T(n === 1 ? 'vmSehtHook1' : 'vmSehtHook') : '') + (live ? ' ' + T('vmDiaryAtt') : '');
-      steps.push(vframe({ bg: 'ev:vmbg', kind: 'dig', from: n, person: varoFig(170), tag: `${I('ruin')} ${T('vmDigAt', { where })}`, sub: say, big: true }) + mapRow(s, sysId));
+      // Ein Glyphenstein hat keine Kammern: Er sendet seine Inschrift und zerfällt
+      const stone = c.src === 'site';
+      const say = (stone ? T('varoSite', { where }) : T('varo_' + n)) + (introSeht ? ' ' + T(n === 1 && !stone ? 'vmSehtHook1' : 'vmSehtHook') : '') + (live ? ' ' + T('vmDiaryAtt') : '');
+      steps.push(vframe({ bg: 'ev:vmbg', kind: 'dig', from: n, person: varoFig(170), tag: `${I('ruin')} ${T(stone ? 'vmSiteAt' : 'vmDigAt', { where })}`, sub: say, big: true }) + mapRow(s, sysId));
       btns.push(`${I('clip')} ${T('vmOpenAtt')}`);
       // 2 Anhang
       steps.push(diary);
@@ -1013,7 +1016,7 @@
       btns.push(T('continue'));
     }
     const top = live ? T('vmUrgent') : self ? T('vmArchive') : T('vmTranscript');
-    const role = self ? T('vmDigAt', { where }) : T('sehtRole', { n });
+    const role = self ? T(c.src === 'site' ? 'vmSiteAt' : 'vmDigAt', { where }) : T('sehtRole', { n });
     return vmCall({ cls: `ch-call ${live ? 'urgent' : ''}`, top, who: self ? T('varoName') : T('sehtName'), role, steps, btns, connect: live,
       onStep: k => { if (live && k === 0) ST.Audio.jingle('discovery', true) || ST.Audio.sfx('research'); } });
   }
@@ -1051,6 +1054,15 @@
     const step = vframe({ bg, kind, attrs, color: col, pip: varoFig(84), tag: `${I('ruin')} ${title} · ${esc(s.systems[m.sysId].name)}`, sub: say, big: true }) + gainList(fx, self ? T('chrReward') : T('chYourFx'));
     return vmCall({ cls: 'mis-call', top: self ? T('vmIncoming') : T('vmTranscript'), who: T('varoName'), role: T('misKicker', { mission: T('misT_' + id) }), steps: [step], btns: [T('continue')], connect: self,
       onStep: () => ST.Audio.sfx(fail ? 'explosion' : 'fanfare') });
+  }
+  // Ein Siegel ist geöffnet und sein Wächter erwacht: Dr. Varo meldet sich von der Grabung
+  function showSealGuard(msg) {
+    const s = UI.state, p = msg.params || {}, pl = s.planets[msg.planetId]; if (!pl) return Promise.resolve();
+    const mine = Math.max(0, ...s.fleets.filter(fl => fl.owner === 0 && G.fleetArmed(fl)).map(fl => G.fleetPower(s, fl)));
+    const fx = [['-', 'sgYard'], ['!', 'sgFleets'], ['=', 'grdPow', Math.round(mine), p.hp], ['+', 'sgPrize']];
+    const say = T('vmSealGuard', { planet: esc(pl.name) });
+    const step = vframe({ bg: 'ev:guardian', kind: '', color: s.factions[0].color, pip: varoFig(84), tag: `${I('ruin')} ${T('sgTitle')} · ${esc(pl.name)}`, sub: say, big: true }) + gainList(fx, T('sgFxHead'));
+    return vmCall({ cls: 'mis-call', top: T('vmIncoming'), who: T('varoName'), role: T('sgRole'), steps: [step], btns: [T('continue')], connect: true, onStep: () => ST.Audio.sfx('explosion') });
   }
   // Der Wächter ist erreicht: Kade meldet die Lage mit Siegchance, der Spieler greift an oder wartet ab
   const kadeFig = sz => `<canvas class="face advisor" width="${sz}" height="${Math.round(sz * 1.15)}" data-species="human" data-color="${UI.state.factions[0].color}" data-advisor="1" data-bare="1" data-talk="1"></canvas>`;
@@ -1098,7 +1110,7 @@
     const name = whoName(s, c.by), self = c.by === 0, f = s.factions[0];
     const mine = [];
     if (c.opt === 'awaken') { if (self) mine.push(['+', 'resPct', SY().FX.awakenRes * 100], ['-', 'attAll', -SY().FX.awakenAtt]); }
-    else if (c.opt === 'seal') { if (self) mine.push(['+', 'shieldPct', SY().FX.sealShield * 100], ['+', 'defPct', SY().FX.sealDef * 100]); mine.push(['-', 'ruinsClosed', s.planets.filter(p => p.ruin && p.ruin.sealed).length]); }
+    else if (c.opt === 'seal') { if (self) mine.push(['+', 'shieldPct', (SY().FX.sealShield + (f.storySealExtra || 0)) * 100], ['+', 'defPct', SY().FX.sealDef * 100]); mine.push(['-', 'ruinsClosed', s.planets.filter(p => p.ruin && p.ruin.sealed).length]); }
     else { mine.push(['+', 'resPct', SY().FX.shareRes * 100]); }
     const head = self ? T('chDoneSelf', { opt: T('chT_' + c.opt) }) : T('chDoneOther', { name, opt: T('chT_' + c.opt) });
     const step = vframe({ bg: 'ev:choice', kind: c.opt, color: s.factions[c.by].color, pip: varoFig(84), tag: `${I('ruin')} ${head}`, sub: T('chEnd_' + c.opt, { name: self ? f.name : name }).replace(/<[^>]+>/g, ''), big: true }) + gainList(mine, T('chYourFx'));
@@ -2190,6 +2202,7 @@
   function shipLock(s, pl, c, o) {
     const sd = D.SHIPS[c], f = s.factions[0];
     if (!G.bl(pl, 'shipyard')) return `<span class="badge-lock">${I('lock')} ${T('b_shipyard')}</span>`;
+    if (o.guardBlock) return `<span class="badge-lock" ${tip(T('sgYardTip'))}>${I('lock')} ${T('sgYard')}</span>`;
     if (sd.req && G.reqMet(f, sd.req) && !G.invented(f, 'ship', c)) return labBadge(f, 'ship', c);
     if (o.forgeMissing && G.reqMet(f, sd.req)) return `<span class="badge-lock" ${tip(T('needForge'))}>${I('lock')} ${T('b_forge')}</span>`;
     if (o.yardMissing && G.reqMet(f, sd.req)) return yardBadge(o);
@@ -2983,7 +2996,7 @@
       <div class="actions"><button class="btn" data-action="open-diplomacy">${I('back')} ${T('diplomacyTitle')}</button></div>`, 'wide');
   }
 
-  const MSG_ICON = { msgCharted: 'sensors', msgChartedOne: 'sensors', msgProbeFound: 'probe', msgPathDone: 'goal', msgStoryRace: 'ruin', msgSplinter: 'ruin', msgInterlude: 'ruin', msgTaskOpen: 'goal', msgTaskDone: 'goal', msgRumor: 'help', msgRumorDone: 'help', msgRumorRace: 'help', msgRumorGone: 'help', msgRelicSet: 'wonder', msgOmen: 'psi', msgContact: 'diplomacy', msgFleetArrived: 'fleet', msgProbe: 'probe', msgProjectDone: 'planetary', msgDefected: 'psi', msgPlanetDefected: 'psi', msgHiddenFound: 'sensors', msgInvented: 'research', msgInterim: 'flask', msgLicense: 'credits', msgPatentLost: 'flask', msgPlagued: 'event', msgPlagueDone: 'event', msgAnchored: 'planetary', msgTerraformed: 'planets', msgExtended: 'planetary', msgColonized: 'planets', msgInvadeWin: 'troops', msgPlanetLost: 'troops', msgInvadeFail: 'troops', msgInvadeRepelled: 'shield', msgGroundLanded: 'troops', msgGroundLandedOwn: 'troops', msgGroundReinforced: 'troops', msgGroundRound: 'troops', msgGroundCut: 'troops', msgGroundRoundDef: 'troops', msgGroundEnded: 'troops', msgBombarded: 'weapons', msgDamaged: 'repair', msgDamagedPop: 'repair', msgRaidLost: 'weapons', msgRaidWon: 'weapons', msgTierUp: 'planets', msgColonizedFull: 'planets', msgRepaired: 'repair', msgBombardDone: 'weapons', msgEliminated: 'sword', msgWarDeclared: 'sword', msgBankrupt: 'credits', msgResearchDone: 'research', msgResearchRedirect: 'lock', msgStoreFull: 'depot', msgBuilt: 'factory', msgShipBuilt: 'shipyard', msgCeasefireEnd: 'diplomacy', msgFocusUp: 'goal', msgFocusDown: 'goal', msgUnrest: 'morale', msgBattle: 'sword', msgMilestone: 'goal', msgRankUp: 'rank', msgPatMedal: 'patent', msgIntelThreat: 'sword', msgIntelColony: 'planets', msgIntelConquest: 'troops', msgIntelBattle: 'sword', msgIntelMoves: 'sensors', msgAllyJoined: 'diplomacy', msgAllyRefused: 'diplomacy', msgAllyBroke: 'diplomacy', msgAidJoined: 'diplomacy', msgPactVs: 'sword', msgPactFormed: 'sword', msgPactJoined: 'sword', msgPactJoinedVs: 'sword', msgPactEnd: 'diplomacy', msgPactEndVs: 'diplomacy' };
+  const MSG_ICON = { msgSealGuard: 'ruin', msgSealGuardOther: 'ruin', msgSealGuardWin: 'wonder', msgSealGuardWon: 'ruin', msgSealGuardFail: 'sword', msgCharted: 'sensors', msgChartedOne: 'sensors', msgProbeFound: 'probe', msgPathDone: 'goal', msgStoryRace: 'ruin', msgSplinter: 'ruin', msgInterlude: 'ruin', msgTaskOpen: 'goal', msgTaskDone: 'goal', msgRumor: 'help', msgRumorDone: 'help', msgRumorRace: 'help', msgRumorGone: 'help', msgRelicSet: 'wonder', msgOmen: 'psi', msgContact: 'diplomacy', msgFleetArrived: 'fleet', msgProbe: 'probe', msgProjectDone: 'planetary', msgDefected: 'psi', msgPlanetDefected: 'psi', msgHiddenFound: 'sensors', msgInvented: 'research', msgInterim: 'flask', msgLicense: 'credits', msgPatentLost: 'flask', msgPlagued: 'event', msgPlagueDone: 'event', msgAnchored: 'planetary', msgTerraformed: 'planets', msgExtended: 'planetary', msgColonized: 'planets', msgInvadeWin: 'troops', msgPlanetLost: 'troops', msgInvadeFail: 'troops', msgInvadeRepelled: 'shield', msgGroundLanded: 'troops', msgGroundLandedOwn: 'troops', msgGroundReinforced: 'troops', msgGroundRound: 'troops', msgGroundCut: 'troops', msgGroundRoundDef: 'troops', msgGroundEnded: 'troops', msgBombarded: 'weapons', msgDamaged: 'repair', msgDamagedPop: 'repair', msgRaidLost: 'weapons', msgRaidWon: 'weapons', msgTierUp: 'planets', msgColonizedFull: 'planets', msgRepaired: 'repair', msgBombardDone: 'weapons', msgEliminated: 'sword', msgWarDeclared: 'sword', msgBankrupt: 'credits', msgResearchDone: 'research', msgResearchRedirect: 'lock', msgStoreFull: 'depot', msgBuilt: 'factory', msgShipBuilt: 'shipyard', msgCeasefireEnd: 'diplomacy', msgFocusUp: 'goal', msgFocusDown: 'goal', msgUnrest: 'morale', msgBattle: 'sword', msgMilestone: 'goal', msgRankUp: 'rank', msgPatMedal: 'patent', msgIntelThreat: 'sword', msgIntelColony: 'planets', msgIntelConquest: 'troops', msgIntelBattle: 'sword', msgIntelMoves: 'sensors', msgAllyJoined: 'diplomacy', msgAllyRefused: 'diplomacy', msgAllyBroke: 'diplomacy', msgAidJoined: 'diplomacy', msgPactVs: 'sword', msgPactFormed: 'sword', msgPactJoined: 'sword', msgPactJoinedVs: 'sword', msgPactEnd: 'diplomacy', msgPactEndVs: 'diplomacy' };
   // Belohnung in Worten: „20 Erz, 30 Credits“
   function rewardWords(r) { return Object.entries(r || {}).filter(([, v]) => v).map(([k, v]) => `${fmt(v)} ${k === 'research' ? T('rpShort') : T(k)}`).join(', '); }
   function messageText(s, m) {
@@ -4193,7 +4206,7 @@
 
   ST.UI = Object.assign(UI, {
     $, esc, toast, dismissToast, msgDetail, turnSummary, reportPlan, rewardWords, replayAct, damageBox, groundCard, discoverySpecial, toggleToastHist, placeDock, renderTopbar, renderSide, refresh, openModal, closeModal, seqPromise, seqGate, seqRelease, seqClick, peekModal, unpeekModal, modalHead, openResearch, openDiplomacy,
-    openMessages, turnReport, openStats, drawChart, openMenu, openAbout, showGameOver, showNews, maybeBroadcast, showBroadcast, replayNews, newsMode, showUnlock, showInventions, showLabReport, updateLabBits, labPanel, unlockName, showWonder, showEvent, showEventResult, playEvent, showArrivals, showDiscovery, fleetPickOf: fleetPick, pickLabels, showColony, showMoment, showLore, openLore, showChapter, pickChapter, showBriefing, showActTrailer, mailFromMsgs, mailBanner, urgentGate, openComm, mailArch, mailAllRead, mailOpen, mailAtt, mailUnread, showSplinter, showInterlude, showTask, showRumorDone, showOmen, showMission, showGuardianAsk, pickGuardian, showChoice, showChoiceResult, openChronicle, openBook, pinInfo, togglePin, pinBtn, taskCard, factionChip, messageText, costHtml, openGoals, showRankUp, showHonors, openEmpire, openBuildingDetail, openShipDetail, openShipRegister,
+    openMessages, turnReport, openStats, drawChart, openMenu, openAbout, showGameOver, showNews, maybeBroadcast, showBroadcast, replayNews, newsMode, showUnlock, showInventions, showLabReport, updateLabBits, labPanel, unlockName, showWonder, showEvent, showEventResult, playEvent, showArrivals, showDiscovery, fleetPickOf: fleetPick, pickLabels, showColony, showMoment, showLore, openLore, showChapter, pickChapter, showBriefing, showActTrailer, mailFromMsgs, mailBanner, urgentGate, openComm, mailArch, mailAllRead, mailOpen, mailAtt, mailUnread, showSplinter, showInterlude, showTask, showRumorDone, showOmen, showMission, showSealGuard, showGuardianAsk, pickGuardian, showChoice, showChoiceResult, openChronicle, openBook, pinInfo, togglePin, pinBtn, taskCard, factionChip, messageText, costHtml, openGoals, showRankUp, showHonors, openEmpire, openBuildingDetail, openShipDetail, openShipRegister,
     vmCall, vframe, replyBox, showPromoIntro, showPatentMedal, setupTooltips, mapTip, systemTipHtml, face, speciesOf, collectCanvases, tip, unreadCount, starsHtml, openWarTable, figure, voiceBox, eventFx, reqText,
   });
   // Fensterstapel: ein Fenster, das aus einem anderen geöffnet wird, legt sich darüber.

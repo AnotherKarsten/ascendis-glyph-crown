@@ -625,6 +625,14 @@
       ctx.strokeStyle = 'rgba(200,150,255,0.85)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.stroke();
       if (z > 0.3) label(ctx, p.x, p.y - r - 8 * sz, '✦ ' + ST.T('misT_' + mis.id), '#ffd98c', 'center', true, 11);
     }
+    // Erwachter Wächter an einem geöffneten Siegel: rot-violetter Doppelring mit Namen
+    const sg = ST.Story.sealGuardAt && G.isExplored(state, 0, sys.id) && ST.Story.sealGuardAt(state, sys.id);
+    if (sg) {
+      const r = outer + 12 * sz, a = 0.6 + 0.3 * Math.sin(t * 3 + sys.id);
+      ctx.strokeStyle = `rgba(255,90,140,${a})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = `rgba(200,150,255,${a * 0.7})`; ctx.lineWidth = 1.2; ctx.setLineDash([4 * sz, 4 * sz]); ctx.beginPath(); ctx.arc(p.x, p.y, r + 4 * sz, t * 0.3, t * 0.3 + Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+      if (z > 0.3) label(ctx, p.x, p.y + r + 14 * sz, '✦ ' + ST.T('sgMark'), '#ff8fb0', 'center', true, 11);
+    }
     if (!ST.Ithran || !state.ithran) return;
     // Echo der Ithraner: drei Wellenbögen links oben (blass, solange kein Splitter entschlüsselt werden kann)
     const echo = ST.Ithran.echoAt(state, sys.id);

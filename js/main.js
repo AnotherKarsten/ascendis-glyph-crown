@@ -31,6 +31,7 @@
         <div class="title-head">
           <h1 class="logo">ASCENDIS<span>GLYPH CROWN</span></h1>
           <p class="tagline">${T('tagline')}</p>
+          <div class="setup-head"><button class="icon-btn" data-action="title-back" ${UI.tip(T('back'))}>${I('back')}</button><h2>${T('newGame')}</h2></div>
           <div class="lang-seg">${I('globe')}${[['de', 'Deutsch'], ['en', 'English']].map(([v, n]) => `<button class="${ST.i18n.lang === v ? 'on' : ''}" data-action="lang-set" data-v="${v}">${n}</button>`).join('')}</div>
         </div>
         <section class="tv tv-menu">
@@ -51,7 +52,6 @@
           </div>
         </section>
         <section class="tv tv-setup">
-          <div class="setup-head"><button class="icon-btn" data-action="title-back" ${UI.tip(T('back'))}>${I('back')}</button><h2>${T('newGame')}</h2></div>
           <div class="setup-grid">
             <div class="sbox species-box" style="--c:${myColor}">
               <canvas class="face" id="ng-face" width="104" height="120" data-species="human" data-color="${myColor}"></canvas>
@@ -68,7 +68,7 @@
             <div class="sbox">
               <h3>${I('diplomacy')} ${T('opponents')}</h3>
               <input type="hidden" id="ng-ai" value="${pref('aiCount', 3)}">
-              <div class="rivals">${rivals.map((f, i) => `<button class="rival" data-n="${i + 1}" style="--c:${f.color}"><canvas class="face" width="50" height="58" data-species="${f.species}" data-color="${f.color}"></canvas><i>${i + 1}</i></button>`).join('')}</div>
+              <div class="rivals">${rivals.map((f, i) => `<button class="rival" data-n="${i + 1}" style="--c:${f.color}"><canvas class="face" width="50" height="58" data-species="${f.species}" data-color="${f.color}"></canvas><q>?</q><i>${i + 1}</i></button>`).join('')}</div>
               <p class="sub" id="ng-ai-desc"></p>
               <div class="traits-pick" ${UI.tip(T('tipTraitsMode'))}><small>${T('rivalPersona')}</small>${tiles('ng-traits', pref('traitsMode', 'classic'), [['classic', 'lock'], ['random', 'star']].map(([k, ic]) => ({ v: k, html: `<span>${I(ic)}<b>${T('traitsMode_' + k)}</b></span><small>${T('traitsModeSub_' + k)}</small>` })), 'two')}</div>
             </div>
@@ -91,6 +91,7 @@
               <p class="sub" id="ng-goal-desc"></p>
             </div>
           </div>
+          <div class="mission-sum" id="ng-sum"></div>
           <div class="setup-foot">
             <label class="switch" ${UI.tip(T('tipHiddenPlanets'))}><input type="checkbox" id="ng-hidden" ${pref('hidden', false) ? 'checked' : ''}><i></i>${T('hiddenPlanets')}</label>
             <label class="switch"><input type="checkbox" id="ng-prolog" ${pref('withProlog', true) ? 'checked' : ''}><i></i>${T('tmProlog')}</label>
@@ -101,6 +102,7 @@
       </div>`;
     const card = $('#title .title-card');
     const intro = ST.TitleScene.mount($('#title'));
+    ST.TitleScene.tint(myColor);
     $('#title').classList.toggle('intro', intro);
     $('#title').classList.remove('enter'); void $('#title').offsetWidth; $('#title').classList.add('enter');
     // Beschreibungen zu den gewählten Kacheln
@@ -111,27 +113,44 @@
       'ng-traits': () => {},
       'ng-size': () => {}, 'ng-limit': () => {},
     };
+    // Einsatzübersicht: alle Entscheidungen in einer Zeile, bevor es losgeht
+    const sum = () => {
+      const v = id => $('#' + id).value, c = (card.querySelector('.color.on') || {}).dataset;
+      const goal = v('ng-goal'), strat = v('ng-strat');
+      const chips = [
+        `<span class="ms-name"><i style="background:${c ? c.color : myColor}"></i>${esc($('#ng-name').value.trim() || T('defaultPlayerName'))}</span>`,
+        `<span>${I('star')}${T(v('ng-size'))}</span>`,
+        `<span>${I('diplomacy')}${T('tmSumRivals', { n: v('ng-ai') })}</span>`,
+        `<span>${I('shield')}${T(v('ng-diff'))}</span>`,
+        `<span>${I(STRAT_ICON[strat])}${strat ? T('tr_' + strat) : T('tmBalanced')}</span>`,
+        `<span>${I(GOAL_ICON[goal])}${T('goal_' + goal)}${goal === 'conquest' ? '' : ' · ' + T('tmSumTurns', { n: v('ng-limit') })}</span>`,
+      ];
+      $('#ng-sum').innerHTML = chips.join('');
+    };
     card.querySelectorAll('.tiles').forEach(g => {
       const id = g.dataset.for;
       g.querySelectorAll('.tile').forEach(b => b.onclick = () => {
         g.querySelectorAll('.tile').forEach(x => x.classList.toggle('on', x === b));
-        $('#' + id).value = b.dataset.v; desc[id](b.dataset.v); ST.Audio.sfx('select');
+        $('#' + id).value = b.dataset.v; desc[id](b.dataset.v); sum(); ST.Audio.sfx('select');
       });
       desc[id]($('#' + id).value);
     });
+    $('#ng-name').addEventListener('input', sum);
     const setAi = n => {
       $('#ng-ai').value = n;
       card.querySelectorAll('.rival').forEach(r => r.classList.toggle('off', +r.dataset.n > n));
-      $('#ng-ai-desc').textContent = T('tmRivals', { n });
+      $('#ng-ai-desc').textContent = n === 1 ? T('tmRivals1') : T('tmRivals', { n });
+      sum();
     };
     card.querySelectorAll('.rival').forEach(r => r.onclick = () => { setAi(+r.dataset.n); ST.Audio.sfx('select'); });
     setAi(+$('#ng-ai').value || 3);
     card.querySelectorAll('.color').forEach(b => b.onclick = () => {
       card.querySelectorAll('.color').forEach(x => x.classList.toggle('on', x === b));
       $('#ng-face').dataset.color = b.dataset.color; card.querySelector('.species-box').style.setProperty('--c', b.dataset.color);
+      ST.TitleScene.tint(b.dataset.color); sum();
       ST.Audio.sfx('select');
     });
-    card.querySelectorAll('canvas.galaxy').forEach(drawGalaxyPreview);
+    card.querySelectorAll('canvas.galaxy').forEach(c => drawGalaxyPreview(c, 0));
     UI.faces = [...card.querySelectorAll('canvas.face')];
   }
   function showTitleView(v) {
@@ -140,28 +159,44 @@
     card.classList.remove('swap'); void card.offsetWidth; card.classList.add('swap');
     if (v === 'setup') { const n = $('#ng-name'); if (n) n.focus({ preventScroll: true }); }
   }
-  // Kleine Spiralgalaxie als Vorschau der Kartengröße
-  function drawGalaxyPreview(c) {
-    const dpr = window.devicePixelRatio || 1, w = c.width, h = c.height, n = +c.dataset.n;
-    c.style.width = w + 'px'; c.style.height = h + 'px'; c.width = w * dpr; c.height = h * dpr;
-    const ctx = c.getContext('2d'); ctx.scale(dpr, dpr);
+  // Kleine Spiralgalaxie als Vorschau der Kartengröße; die gewählte dreht sich langsam
+  function drawGalaxyPreview(c, ang) {
+    const dpr = window.devicePixelRatio || 1, n = +c.dataset.n;
+    if (!c._g) {
+      const w = c.width, h = c.height;
+      c.style.width = w + 'px'; c.style.height = h + 'px'; c.width = w * dpr; c.height = h * dpr;
+      let s = n * 7919;
+      const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+      const scale = 0.55 + n / 64 * 0.42, dust = [], stars = [];
+      for (let i = 0; i < 260 * scale; i++) {
+        const arm = i % 2, r = Math.pow(rnd(), 0.7), a = arm * Math.PI + r * 4.2 + (rnd() - 0.5) * 0.6;
+        dust.push([a, r * scale, 0.15 + rnd() * 0.3]);
+      }
+      for (let i = 0; i < n; i++) {
+        const arm = i % 2, r = 0.12 + Math.pow(rnd(), 0.8) * 0.88, a = arm * Math.PI + r * 4.2 + (rnd() - 0.5) * 0.5;
+        stars.push([a, r * scale, ['#fff', '#cfe2ff', '#ffe3b0', '#ffb08a'][Math.floor(rnd() * 4)], 1.1 + rnd() * 0.6]);
+      }
+      c._g = { w, h, dust, stars };
+    }
+    const { w, h, dust, stars } = c._g;
+    const ctx = c.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
     const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w * 0.45);
     g.addColorStop(0, 'rgba(255,220,180,0.55)'); g.addColorStop(0.25, 'rgba(150,120,255,0.22)'); g.addColorStop(1, 'rgba(60,80,200,0)');
     ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(w / 2, h / 2, w * 0.46, h * 0.46, 0, 0, Math.PI * 2); ctx.fill();
-    let s = n * 7919;
-    const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-    const scale = 0.55 + n / 64 * 0.42;
-    for (let i = 0; i < 260 * scale; i++) {
-      const arm = i % 2, r = Math.pow(rnd(), 0.7), a = arm * Math.PI + r * 4.2 + (rnd() - 0.5) * 0.6;
-      ctx.fillStyle = `rgba(200,210,255,${0.15 + rnd() * 0.3})`;
-      ctx.fillRect(w / 2 + Math.cos(a) * r * w * 0.45 * scale, h / 2 + Math.sin(a) * r * h * 0.42 * scale, 1, 1);
+    for (const [a, r, al] of dust) {
+      ctx.fillStyle = `rgba(200,210,255,${al})`;
+      ctx.fillRect(w / 2 + Math.cos(a + ang) * r * w * 0.45, h / 2 + Math.sin(a + ang) * r * h * 0.42, 1, 1);
     }
-    for (let i = 0; i < n; i++) {
-      const arm = i % 2, r = 0.12 + Math.pow(rnd(), 0.8) * 0.88, a = arm * Math.PI + r * 4.2 + (rnd() - 0.5) * 0.5;
-      const x = w / 2 + Math.cos(a) * r * w * 0.45 * scale, y = h / 2 + Math.sin(a) * r * h * 0.42 * scale;
-      ctx.fillStyle = ['#fff', '#cfe2ff', '#ffe3b0', '#ffb08a'][Math.floor(rnd() * 4)];
-      ctx.beginPath(); ctx.arc(x, y, 1.1 + rnd() * 0.6, 0, Math.PI * 2); ctx.fill();
+    for (const [a, r, col, sz] of stars) {
+      ctx.fillStyle = col; ctx.beginPath(); ctx.arc(w / 2 + Math.cos(a + ang) * r * w * 0.45, h / 2 + Math.sin(a + ang) * r * h * 0.42, sz, 0, Math.PI * 2); ctx.fill();
     }
+  }
+  // Pro Bild (nur auf dem Titel): die gewählte Galaxie dreht sich, etwa 30-mal pro Sekunde
+  function spinGalaxies(now) {
+    if (now - (M.galAt || 0) < 33) return; M.galAt = now;
+    const c = document.querySelector('#title .tile.on canvas.galaxy');
+    if (!c || !c.offsetParent) return;
+    drawGalaxyPreview(c, -now / 1000 * 0.25);
   }
 
   function startGame(state) {
@@ -189,6 +224,7 @@
   }
 
   async function newGameFromForm() {
+    if (M.launching) return;
     const color = ($('#title .color.on') || {}).dataset ? $('#title .color.on').dataset.color : D.PLAYER_COLORS[0];
     const name = $('#ng-name').value.trim() || T('defaultPlayerName');
     ST.Save.setPref('playerName', name); ST.Save.setPref('strategy', $('#ng-strat').value); ST.Save.setPref('playerColor', color);
@@ -205,6 +241,9 @@
     // Prolog: Nachtpatrouille im eigenen System, danach die Krönung (erzählt, wer der Spieler ist)
     if (pro && ST.Prolog) state.prolog = { done: false };
     ST.Save.autosave(state);
+    M.launching = true;
+    await ST.TitleScene.dive();
+    M.launching = false;
     startGame(state);
     if (M.prologRun) { await M.prologRun; M.prologRun = null; }
     if (ST.HomeUI) await ST.HomeUI.showIntro();
@@ -324,7 +363,7 @@
     if (nearNew.length) UI.toast(T('invNear', { list: nearNew.map(x => UI.unlockName(x)).join(', ') }), 'gold', 'flask');
     UI.labAnnounced = new Set();
     for (const m of myMsgs) if (m.key === 'msgWonderBuilt') UI.toast(UI.messageText(s, m), 'gold', 'wonder', UI.replayAct(() => UI.showWonder(m.planetId), 'wonder'));
-    for (const m of myMsgs) if (m.ruin && m.planetId != null && m.key === 'msgDig3') await UI.showLore(m.planetId, 3);
+    for (const m of myMsgs) if (m.ruin && m.planetId != null && (m.key === 'msgDig3' || m.key === 'msgSealGuardWin')) await UI.showLore(m.planetId, 3);
     // Heimatwelt-Epoche: Kammer unter der Hauptstadt, neue Menüpunkte und Bauwerke
     if (ST.HomeUI) {
       for (const m of myMsgs) if (m.chamber) await ST.HomeUI.showChamber(m.chamber);
@@ -365,6 +404,7 @@
       else if (m.key === 'msgRumorDone' && m.params.by === 0) await UI.showRumorDone(m);
       else if ((m.key === 'msgMissionDone' || m.key === 'msgGuardianFail') && m.params.by === 0) await UI.showMission(m);
       else if (m.key === 'msgGuardianHere') await UI.showGuardianAsk(m);
+      else if (m.key === 'msgSealGuard') await UI.showSealGuard(m);
       else if (m.key === 'msgChapter' && m.params.by === 0) await UI.showChapter(m.chapter);
       else if (m.key === 'msgChoice' && m.params.by !== 0) await UI.showChoiceResult();
       else if ((m.key === 'msgFragment' || m.key === 'msgFragmentSite') && m.waiting) UI.toast(UI.messageText(s, m), 'good', 'ruin');
@@ -576,7 +616,7 @@
       case 'toast-hist': UI.toggleToastHist(); return;
       case 'close-modal': if (el.classList.contains('modal-backdrop') && $('#modal-root .modal.locked')) return; UI.closeTop(); return;
       case 'new-game': newGameFromForm(); return;
-      case 'continue': { try { const st = ST.Save.loadAutosave(); if (st) startGame(st); } catch (e) { UI.toast(T('importFailed'), 'bad'); } return; }
+      case 'continue': { let st = null; try { st = ST.Save.loadAutosave(); } catch (e) { UI.toast(T('importFailed'), 'bad'); } if (st && !M.launching) { M.launching = true; ST.TitleScene.dive().then(() => { M.launching = false; startGame(st); }); } return; }
       case 'title-load': openTitleLoad(); return;
       case 'title-new': showTitleView('setup'); return;
       case 'title-back': showTitleView('menu'); return;
@@ -1199,7 +1239,7 @@
     if (M.state || UI.faces.length) drawFaces(Rn.R.time || now / 1000);
     if (UI.scenes && UI.scenes.length) drawScenes(now / 1000);
     if (M.state && UI.planetViews && UI.planetViews.length) drawPlanetViews();
-    if (!M.state) ST.TitleScene.frame(now);
+    if (!M.state) { ST.TitleScene.frame(now); spinGalaxies(now); }
     ST.Tutorial && ST.Tutorial.drawPortrait(Rn.R.time || now / 1000);
     if (ST.Tutorial && M.state && now - (M.tutAt || 0) > 600) { M.tutAt = now; ST.Tutorial.update(); UI.placeDock(); }
     requestAnimationFrame(loop);
@@ -1274,7 +1314,7 @@
     for (const k of ['master', 'music', 'sfx']) ST.Audio.A.vol[k] = ST.Save.getPref('vol_' + k, ST.Audio.A.vol[k]);
     UI.setupTooltips();
     // Audio darf erst nach einer Nutzeraktion starten
-    const startAudio = () => { ST.Audio.start(); window.removeEventListener('pointerdown', startAudio); window.removeEventListener('keydown', startAudio); };
+    const startAudio = () => { ST.Audio.start(); if (!M.state) ST.Audio.jingle('title', true); window.removeEventListener('pointerdown', startAudio); window.removeEventListener('keydown', startAudio); };
     window.addEventListener('pointerdown', startAudio); window.addEventListener('keydown', startAudio);
     Rn.init($('#map'));
     setupMapInput();

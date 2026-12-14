@@ -53,6 +53,7 @@
     if (ST.Home) await ST.Home.raidBattles(state, resolver, progress);
     // Wächter der Ithraner: Angriff, wenn befohlen
     if (ST.Story) await ST.Story.guardianBattles(state, 0, resolver, progress);
+    if (ST.Story) await ST.Story.sealBattles(state, 0, resolver, progress);
 
     // 2. KI-Völker nacheinander
     for (const f of state.factions) {
@@ -63,6 +64,7 @@
       G.moveFleets(state, f.id);
       await runBattlesFor(state, f.id, resolver, progress);
       if (ST.Story) await ST.Story.guardianBattles(state, f.id, resolver, progress);
+      if (ST.Story) await ST.Story.sealBattles(state, f.id, resolver, progress);
       const seen = snap ? ST.Intel.diff(state, snap) : [];
       if (hooks.afterFaction) await hooks.afterFaction(f, seen);
     }

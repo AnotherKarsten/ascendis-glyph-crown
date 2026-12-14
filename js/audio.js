@@ -83,7 +83,7 @@
   const SFX_LVL = { click: 2.2, select: 1.4, endturn: 0.63, research: 1.33, laser: 10, torpedo: 2, hit: 3.6, explosion: 1.8,
     shieldhit: 6, incoming: 1.9, tip: 1.6, pursuit: 2.5, alarm: 3.4, knell: 1.6 };
   const JINGLE_LVL = { research: 1.75, discovery: 1.85, milestone: 1.9, colony: 7, rank: 1.1, launch: 1.15, victory: 1.2, defeat: 1.3,
-    breaking: 0.8, window: 0.85 };
+    breaking: 0.8, window: 0.85, title: 0.78, ascend: 0.82 };
   // Stimmungen klingen unterschiedlich dicht; so bleibt die Musik in allen Lagen gleich laut
   const MOOD_LVL = { calm: 1, bright: 0.97, tension: 1.3, battle: 0.9 };
   // eigener Pegelregler je Klang, hängt am Effektbus
@@ -368,6 +368,11 @@
     if (!force && !big && A.lastJingle && now - A.lastJingle < 25) return false;
     // nie zwei Jingles übereinander: warten, bis das vorige verklungen ist
     let t = now + 0.05;
+    // Der Anflug schneidet das Titelthema ab: das Thema blendet schnell aus, der Anflug beginnt sofort
+    if (name === 'ascend' && A.titleBus) {
+      const g = A.titleBus.gain; g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.linearRampToValueAtTime(0, now + 0.5);
+      A.titleBus = null; A.jingleEnd = 0;
+    }
     if (A.jingleEnd > t) { if (A.jingleEnd - now > 6 && !big) return true; t = A.jingleEnd + 0.1; }
     A.lastJingle = now;
     const bus = levelBus(JINGLE_LVL[name]), rv = A.reverb;
@@ -440,6 +445,33 @@
         timp(hit + 0.35 + 6 * 0.32, 0.6);
         [0, 4, 7, 12, 16, 19, 24, 28].forEach((k, i) => bel(72 + k, hit + 0.6 + i * 0.42, 0.6, 0.05));
         dur = hit + 6; break;
+      }
+      // Titelthema: tiefes Anschwellen, Paukenschlag, das Leitmotiv in Hörnern über weitem Akkord,
+      // dazu Glocken wie die zündenden Glyphen der Krone (etwa 8 Sekunden)
+      case 'title': {
+        A.titleBus = bus;
+        noiseHit(t, 2.0, 0.06, 140, 'bandpass', bus, { sweep: 1800, attack: 1.9, q: 0.8, send: rv });
+        voice('sawtooth', midi(33), t, 2.2, 0.045, { attack: 1.8, release: 0.3, cutoff: 500, detune: [-6, 6], bus, send: rv });
+        pad(45, [0, 7, 12], 0.2, 2.0);
+        const hit = 2.0;
+        timp(hit, 0.8); noiseHit(t + hit, 1.8, 0.16, 4500, 'highpass', bus, { send: rv });
+        pad(45, [0, 7, 12, 15, 19], hit, 2.6); pad(41, [0, 7, 12, 16, 19], hit + 2.6, 3.2);
+        LEIT.forEach((k, i) => { horn(57 + k, hit + 0.3 + i * 0.36, i === LEIT.length - 1 ? 2.4 : 0.32, 0.07); horn(45 + k, hit + 0.3 + i * 0.36, i === LEIT.length - 1 ? 2.4 : 0.32, 0.04); });
+        timp(hit + 0.3 + 6 * 0.36, 0.55);
+        [0, 7, 12, 15, 19, 24].forEach((k, i) => bel(69 + k, 0.5 + i * 0.22, 0.4, 0.035));
+        dur = hit + 5.8; break;
+      }
+      // Anflug: Rauschen schwillt an wie Wind am Rumpf, Ton steigt, am Ende ein heller Schlag mit Akkord
+      case 'ascend': {
+        noiseHit(t, 1.7, 0.14, 200, 'bandpass', bus, { sweep: 7000, attack: 1.6, q: 1.2, send: rv });
+        voice('sawtooth', midi(36), t, 1.7, 0.04, { attack: 1.5, release: 0.1, cutoff: 900, detune: [-10, 10], bus });
+        voice('sine', midi(48), t + 0.2, 1.5, 0.05, { attack: 1.3, release: 0.1, bus });
+        const hit = 1.75;
+        timp(hit, 0.7); noiseHit(t + hit, 1.5, 0.18, 5000, 'highpass', bus, { send: rv });
+        pad(48, [0, 7, 12, 16, 19], hit, 2.2);
+        [0, 7, 12].forEach((k, i) => horn(60 + k, hit + i * 0.05, 1.4, 0.05));
+        bel(84, hit + 0.1, 1.2, 0.05);
+        dur = hit + 2.4; break;
       }
       default: return false;
     }

@@ -11,7 +11,7 @@
     ['song', 'research'], ['log', null], ['map', 'map'],
     ['letter', null], ['log', 'cache'], ['relic', 'relic:choir_shard'],
     ['letter', null], ['letter', 'research'], ['log', 'tech'],
-    ['log', null], ['plan', 'slot'], ['map', 'cache'],
+    ['log', null], ['plan', 'slot'], ['map', 'map'],
     ['song', null], ['log', 'research'], ['relic', 'relic:seed_glass'],
     ['log', 'cache'], ['letter', null], ['plan', 'relic:warden_veil'],
     ['song', null], ['letter', 'cache'], ['log', 'tech'],
@@ -79,7 +79,8 @@
   }
 
   // ---------- Splitter ----------
-  const unlocked = state => SPLINTERS.filter(x => x.g <= known(state));
+  // Zwischenspiel 9 erzählt die Zeit nach der Wahl: erst lesbar, wenn im Archiv entschieden ist
+  const unlocked = state => SPLINTERS.filter(x => x.g <= known(state) && (x.g < GROUPS || (state.story && state.story.choice)));
   function nextSplinter(state) { const it = state.ithran; return unlocked(state).find(x => !it.splinters[x.id]); }
   // Ein Volk findet einen Splitter: Text für alle, Belohnung für den Finder
   function findSplinter(state, fid, src, where) {
@@ -159,10 +160,10 @@
   const tributeCost = state => Math.round(120 + 6 * state.turn);
   function holdSys(state) {
     const st = state.story; if (!st) return null;
-    // ein Glyphenstein (nicht das Wächtersystem, dort würde eine Flotte den Wächter angreifen)
-    const g = st.missions.guardian ? st.missions.guardian.sysId : null;
-    const s0 = st.sites.find(x => x.sysId !== g) || st.sites[0];
-    return s0 ? s0.sysId : state.ithran.echoes.length ? state.ithran.echoes[0].sysId : null;
+    // ein Echo, also ein Sender der Ithraner, der noch arbeitet (nicht das Wächtersystem, dort würde eine Flotte den Wächter angreifen)
+    const g = st.missions.guardian ? st.missions.guardian.sysId : null, ec = state.ithran.echoes.filter(e => e.sysId !== g);
+    const e0 = ec.find(e => e.by == null) || ec[0];
+    return e0 ? e0.sysId : st.sites.length ? st.sites[0].sysId : null;
   }
   function completeTask(state, id, fid) {
     const t = state.ithran.tasks[id]; if (!t || t.done != null) return;
