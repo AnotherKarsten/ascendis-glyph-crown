@@ -369,6 +369,8 @@
     if (!S.ok) { if (S.failed) return fallback(now); if (!initGL()) return fallback(now); }
     if (!S.started) { S.t0 = now; S.started = true; }
     // Vorspann erst starten, wenn die Oberfläche gebacken ist: Bild, Schrift und Uhr laufen dann gleich
+    // Vor dem ersten Klick (Startbildschirm) nur die Oberfläche backen, noch nichts zeigen
+    if (S.gate) return;
     if (S.filmPending) { S.filmPending = false; S.t0 = now = performance.now(); startFilm(); }
     const gl = S.gl;
     resize();
@@ -613,11 +615,31 @@
     S.nextShoot = first ? 9 : 5;
     root.classList.toggle('film', first);
     S.filmPending = first;
-    if (first) {
+    if (first) openGate(root);
+    return first;
+  }
+  // Startbildschirm: Browser erlauben Ton erst nach einem Klick. Erst mit diesem Klick beginnen Vorspann und Titelmusik
+  // gemeinsam (die Musik startet main.js beim ersten Klick); bis dahin backt die Grafikkarte schon die Oberfläche
+  function openGate(root) {
+    S.gate = true;
+    const g = document.createElement('div'); g.className = 'film-gate';
+    g.innerHTML = `<div class="gate-ring"><i></i></div><b>${ST.T('tmClickStart')}</b><small>${ST.T('tmClickStartSub')}</small>`;
+    root.appendChild(g);
+    const open = e => {
+      if (e.type === 'keydown' && ['Shift', 'Control', 'Alt', 'Meta', 'Tab'].includes(e.key)) return;
+      window.removeEventListener('pointerdown', open, true); window.removeEventListener('keydown', open, true);
+      S.gate = false;
+      g.classList.add('out'); setTimeout(() => g.remove(), 700);
+      // Erst ab dem nächsten Klick überspringt ein Klick den Vorspann
+      setTimeout(() => armSkip(), 0);
+    };
+    window.addEventListener('pointerdown', open, true); window.addEventListener('keydown', open, true);
+  }
+  function armSkip() {
+    {
       const go = e => { if (e.type === 'keydown' && ['Shift', 'Control', 'Alt', 'Meta', 'Tab'].includes(e.key)) return; skip(); window.removeEventListener('pointerdown', go, true); window.removeEventListener('keydown', go, true); };
       window.addEventListener('pointerdown', go, true); window.addEventListener('keydown', go, true);
     }
-    return first;
   }
   // Breitbild-Balken, Titelschrift unter der Glyphenkrone, leiser Hinweis zum Überspringen; Karte neu einblenden (Zeitplan ab jetzt)
   function startFilm() {
@@ -630,5 +652,5 @@
     }
   }
 
-  ST.TitleScene = { mount, frame, S, skip, tint, dive, film: () => S.film };
+  ST.TitleScene = { mount, frame, S, skip, tint, dive, film: () => S.film, gated: () => !!S.gate };
 })();

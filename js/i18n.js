@@ -1475,7 +1475,7 @@
     kMap: 'Karte verschieben, zoomen', kMapH: 'Ziehen, Mausrad', kSel: 'System, Planet oder Flotte wählen', kSelH: 'Linksklick', kSys: 'System groß ansehen', kSysH: 'Doppelklick',
     kSend: 'Flotte losschicken', kSendH: 'Rechtsklick auf ein System', kEnd: 'Zug beenden', kEndH: 'Enter', kWin: 'Forschung, Diplomatie, Nachrichten, Statistik', kHome: 'Heimatwelt, Imperium', kEsc: 'Menü, Fenster schließen', kEscH: 'Esc',
     tmImportSub: 'Spielstand-Datei (.json) öffnen', tmLocal: 'Spielstände bleiben auf diesem Rechner. Exportieren geht im Spielmenü.',
-    tmYourSpecies: 'Dein Volk', tmSkip: 'Klick oder Taste überspringt', tmSumRivals: '{n} Gegner', tmSumTurns: '{n} Runden', tmSystems: '{n} Sternsysteme', tmBalanced: 'Ausgeglichen', tmPlanets: '{n} Planeten',
+    tmYourSpecies: 'Dein Volk', tmSkip: 'Klick oder Taste überspringt', tmClickStart: 'Klicken zum Starten', tmClickStartSub: 'mit Ton', tmSumRivals: '{n} Gegner', tmSumTurns: '{n} Runden', tmSystems: '{n} Sternsysteme', tmBalanced: 'Ausgeglichen', tmPlanets: '{n} Planeten',
     tmRivals: '{n} rivalisierende Völker, bei jedem Spiel neu ausgelost.', tmRivals1: 'Ein rivalisierendes Volk, bei jedem Spiel neu ausgelost.', tmTutorial: 'Mit Tutorial starten',
   });
   Object.assign(en, {
@@ -1487,7 +1487,7 @@
     kMap: 'Move map, zoom', kMapH: 'Drag, mouse wheel', kSel: 'Select system, planet or fleet', kSelH: 'Left click', kSys: 'View a system up close', kSysH: 'Double click',
     kSend: 'Send a fleet', kSendH: 'Right click on a system', kEnd: 'End turn', kEndH: 'Enter', kWin: 'Research, diplomacy, messages, statistics', kHome: 'Homeworld, empire', kEsc: 'Menu, close window', kEscH: 'Esc',
     tmImportSub: 'Open a save file (.json)', tmLocal: 'Saves stay on this computer. Export them from the in-game menu.',
-    tmYourSpecies: 'Your species', tmSkip: 'Click or press a key to skip', tmSumRivals: '{n} rivals', tmSumTurns: '{n} turns', tmSystems: '{n} star systems', tmBalanced: 'Balanced', tmPlanets: '{n} planets',
+    tmYourSpecies: 'Your species', tmSkip: 'Click or press a key to skip', tmClickStart: 'Click to start', tmClickStartSub: 'with sound', tmSumRivals: '{n} rivals', tmSumTurns: '{n} turns', tmSystems: '{n} star systems', tmBalanced: 'Balanced', tmPlanets: '{n} planets',
     tmRivals: '{n} rival species, drawn anew for every game.', tmRivals1: 'One rival species, drawn anew for every game.', tmTutorial: 'Start with tutorial',
   });
   Object.assign(de, {
