@@ -1332,7 +1332,7 @@
       if (el.id === 'btn-diplomacy') { UI.openDiplomacy('peoples'); return; }
       if (el.id === 'btn-messages') { UI.openComm(); return; }
       if (el.id === 'btn-ships') { UI.openShipRegister(); return; }
-      if (el.id === 'btn-chronicle') { UI.openBook(); return; }
+      if (el.id === 'btn-chronicle') { UI.openBook('main'); return; }
       if (el.id === 'btn-empire') { UI.openEmpire(); return; }
       if (el.id === 'btn-menu') { UI.openMenu(); return; }
       if (el.id === 'btn-overview') { UI.view = null; Rn.R.sel = null; UI.renderSide(); paintShipIcons($('#side')); return; }

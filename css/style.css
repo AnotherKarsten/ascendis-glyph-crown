@@ -320,20 +320,16 @@ body.in-game #game { display: flex; }
 .research-stat:hover { border-color: var(--line-2); }
 .research-stat .rs-name { font-size: 12px; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .research-stat .bar { width: 60px; flex: none; }
-#rank-box { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; border-radius: 9px; cursor: pointer; flex: none;
-  background: linear-gradient(180deg, rgba(255,207,90,0.12), rgba(255,207,90,0.04)); border: 1px solid rgba(255,207,90,0.35); }
-#rank-box:hover { box-shadow: 0 0 14px rgba(255,207,90,0.25); }
-#rank-box svg.i { width: 20px; height: 20px; }
-#rank-box .rk { display: grid; min-width: 110px; }
-#rank-box .rk b { font-size: 12px; white-space: nowrap; color: #ffe3a0; }
-#rank-box .bar { margin: 3px 0 0; }
+/* Rang: links bei den Werten, gebaut wie die Forschungsanzeige, nur goldfarben */
+.rank-stat { flex: none; min-width: 0; border-color: rgba(255,207,90,0.35); background: linear-gradient(180deg, rgba(255,207,90,0.10), rgba(255,207,90,0.03)); }
+.rank-stat:hover { border-color: rgba(255,207,90,0.6); }
+.rank-stat .rs-name { color: #ffe3a0; font-weight: 600; }
 .top-btns { display: flex; gap: 2px; flex: none; }
 /* Leiste passt sich an (UI.fitTopbar): Stufen blenden Beiwerk aus, tb-wrap legt Rang und Menü in eine zweite Zeile */
 #topbar.tb-1 .brand, #topbar.tb-wrap .brand { display: none; }
 #topbar.tb-2 .stat .lbl, #topbar.tb-2 .stat small, #topbar.tb-2 .stat .cr-flow { display: none; }
-#topbar.tb-3:not(.tb-wrap) #rank-box .rk, #topbar.tb-3 .research-stat .rs-name { display: none; }
+#topbar.tb-3 .research-stat .rs-name { display: none; }
 #topbar.tb-3 .research-stat { min-width: 0; flex: none; }
-#topbar.tb-wrap #rank-box .rk { display: grid; }
 #topbar.tb-wrap { flex-wrap: wrap; row-gap: 6px; }
 #topbar.tb-wrap #res-bar { flex: 1 0 100%; }
 #topbar.tb-wrap .top-btns { margin-left: auto; }
@@ -782,7 +778,6 @@ body.prolog #zoom-box { display: none !important; }
   .brand { display: none; }
   .stat .lbl, .stat small { display: none; }
   .research-stat .bar { width: 40px; }
-  #rank-box .rk { min-width: 80px; }
 }
 @media (max-width: 900px) {
   #side { width: 330px; }
@@ -790,7 +785,6 @@ body.prolog #zoom-box { display: none !important; }
   #path-box { width: 360px; }
   .research-stat .rs-name { display: none; }
   .research-stat { min-width: 0; flex: none; }
-  #rank-box .rk { display: none; }
   .menu-cols, .rep-cols, .choice-row { grid-template-columns: 1fr; }
   .dip-grid { grid-template-columns: 1fr; }
   #idle-hint { display: none !important; }

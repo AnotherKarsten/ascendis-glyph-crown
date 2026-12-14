@@ -139,9 +139,9 @@
       <div class="stat" ${tip(T('tipPop', { n: fmt(t.pop, 1), p: t.planets }))}>${I('pop', 'popc')}<b>${fmt(t.pop, 1)}</b><small>${T('mio')}</small></div>
       <div class="stat research-stat" data-action="open-research" ${tip(T('tipResearch', { n: fmt(t.research, 1), t: turnsRes }) + (t.labCost ? '<br>' + T('tipLabFocusCost', { n: fmt(t.labCost, 1) }) : ''))}>
         ${I(r.current || 'research', 'resc')}<span class="rs-name">${r.current ? T('t_' + r.current) + ' ' + (G.lvl(f, r.current) + 1) : T('maxLevel')}</span>
-        ${bar(cost ? r.progress / cost : 1)}</div>${labStat(f)}`;
-    $('#rank-box').innerHTML = `${I('rank', 'rankc')}<div class="rk"><b>${T('rank_' + rk.rank)}</b>${bar(rk.frac, 'gold')}</div>`;
-    $('#rank-box').dataset.tip = T('tipRank', { score: rk.score, next: rk.next || '–', bonus: Math.round(ST.Progress.RANK_BONUS * 100 * rk.rank) });
+        ${bar(cost ? r.progress / cost : 1)}</div>${labStat(f)}
+      <div class="stat research-stat rank-stat" id="rank-box" data-action="open-goals" ${tip(T('tipRank', { score: rk.score, next: rk.next || '–', bonus: Math.round(ST.Progress.RANK_BONUS * 100 * rk.rank) }))}>
+        ${I('rank', 'rankc')}<span class="rs-name">${T('rank_' + rk.rank)}</span>${bar(rk.frac, 'gold')}</div>`;
     const unread = unreadCount(s);
 
     const mu = mailUnread(s), mImp = (s.mail || []).some(m => !m.read && m.prio > 1);
@@ -3314,6 +3314,8 @@
   }
   function openBook(tab) {
     const s = UI.state, story = hasStory(s);
+    // 'main' (Knopf Aufträge): zuletzt offener Reiter, aber nie die Erfolge; die öffnet das Rangfeld
+    if (tab === 'main') tab = (UI.bookTab !== 'goals' && UI.bookTab) || (story ? 'story' : 'side');
     tab = tab || UI.bookTab || (story ? 'story' : 'side');
     if (tab === 'story' && !story) tab = 'side';
     UI.bookTab = tab;
