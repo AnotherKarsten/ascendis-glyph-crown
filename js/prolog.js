@@ -1,8 +1,8 @@
 // Ascendis: Glyph Crown – Prolog „Nachtpatrouille“: Der Spieler fliegt einen Jäger im eigenen System, findet im
-// Trümmergürtel einen Glyphenstein, wehrt Schwarzflaggen ab und erfährt nach der Heimkehr, warum ihm die Welt gehört.
+// Trümmergürtel einen Glyphenstein, entkommt den Schwarzflaggen und erfährt nach der Heimkehr, warum ihm die Welt gehört.
 // Rein erzählerisch: Der Prolog ändert nichts am Spielstand (kein Vorteil, die KI spielt nach denselben Regeln).
 (function () {
-  const T = (k, p) => ST.T(k, p), G = ST.Game;
+  const T = (k, p) => ST.T(k, p), G=ST.Game;
   const I = (n, c) => ST.icon(n, c);
   const UI = () => ST.UI, Rn = () => ST.Render;
   const esc = s => ST.UI.esc(s);
@@ -19,7 +19,7 @@
     const ang = Rn().R.time * (0.12 / (i + 1)) + pl.seed;
     return { x: Math.cos(ang) * orbit, y: Math.sin(ang) * orbit };
   }
-  const len = v => Math.hypot(v.x, v.y) || 1;
+  
   function newShip(pos) { return { x: pos.x, y: pos.y, ang: Math.atan2(pos.y, pos.x), trail: [], a: 1 }; }
 
   function update(dt) {
@@ -45,14 +45,7 @@
       wing.x += dx * Math.min(1, dt * 2.6); wing.y += dy * Math.min(1, dt * 2.6);
       turn(wing, d > 0.6 ? Math.atan2(dy, dx) : lead.ang, dt);
     }
-    for (const s of P.ships.concat(P.pir || [])) { s.trail.unshift({ x: s.x, y: s.y }); if (s.trail.length > 18) s.trail.pop(); }
-    // Schwarzflaggen: auf Abstand zum Führungsjäger, nach dem Gefecht entweder zerstört oder auf der Flucht
-    for (const q of P.pir || []) {
-      if (q.flee) { const v = q.fs || 30; q.x += Math.cos(q.fa) * v * dt; q.y += Math.sin(q.fa) * v * dt; q.a = Math.max(0, q.a - dt * 0.5); turn(q, q.fa, dt); continue; }
-      const dx = q.tx - q.x, dy = q.ty - q.y; q.x += dx * Math.min(1, dt * 1.2); q.y += dy * Math.min(1, dt * 1.2);
-      // Nach gewonnenem Gefecht der Piraten: sie bleiben beim Stein und wenden sich ihm zu
-      turn(q, q.guard ? Math.atan2(P.sig.y - q.y, P.sig.x - q.x) : Math.atan2(lead.y - q.y, lead.x - q.x), dt);
-    }
+    for (const s of P.ships) { s.trail.unshift({x:s.x,y:s.y}); if (s.trail.length>18) s.trail.pop(); }
   }
   function turn(s, want, dt) { let d = want - s.ang; while (d > Math.PI) d -= TAU; while (d < -Math.PI) d += TAU; s.ang += d * Math.min(1, dt * 5); }
 
@@ -66,6 +59,7 @@
     P.belt = 18 + Math.max(0, planets.length - 1) * 11 + 30;
     if (!P.on) return;
     update(dt);
+    if (P.screen && !P.screen.hidden) return;
     const S = (x, y) => ({ x: p.x + x * sz, y: p.y + y * sz });
     // Trümmergürtel: viele Brocken auf einem breiten Ring, langsam kreisend
     const rnd = Rn().mulberry(4711);
@@ -79,14 +73,14 @@
     if (P.sig) {
       const q = S(P.sig.x, P.sig.y);
       if (!P.stone) {
-        const ph = (t * 0.9) % 1, bl = 0.5 + 0.5 * Math.sin(t * 6);
+        const ph = (t * 0.9) % 1, bl = 0.5 + 0.5 * Math.sin(t * 6 + Math.sin(t * 3));
         ctx.strokeStyle = `rgba(200,160,255,${0.9 * (1 - ph)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(q.x, q.y, 6 + ph * 34, 0, TAU); ctx.stroke();
         glowAt(ctx, q.x, q.y, 22, '200,160,255', 0.5 + 0.4 * bl);
         ctx.fillStyle = '#efe4ff'; ctx.beginPath(); ctx.arc(q.x, q.y, 3.2, 0, TAU); ctx.fill();
       } else if (!P.dust || t - P.dust < 2.5) {
         // Der Stein: dunkler Brocken mit violett glimmenden Zeichen, zerfällt nach dem Strahl zu Staub
         const k = P.dust ? Math.min(1, (t - P.dust) / 2.5) : 0, r = 9 * Math.min(1.6, sz * 0.35);
-        // Aufglühen: Der Stein erwacht und vertreibt die Schwarzflaggen (nur nach verlorenem Gefecht)
+        // Aufglühen: Der Stein erwacht und vertreibt die Schwarzflaggen
         if (P.flare != null && !P.dust) {
           const ft = t - P.flare, up = Math.min(1, ft / 0.6);
           glowAt(ctx, q.x, q.y, r * (4 + 3 * up) + 6 * Math.sin(t * 7), '215,185,255', 0.35 + 0.45 * up);
@@ -117,11 +111,7 @@
     // Schiffe mit Triebwerksspur
     const fSz = Math.max(9, Math.min(19, 2.8 * sz + 4));
     const col = state.factions[0].color;
-    (P.pir || []).forEach((q, i) => shipAt(ctx, S, q, fSz, '#d03a2f', i ? 'gunboat' : 'fighter'));
     P.ships.forEach(s => shipAt(ctx, S, s, fSz, col, 'fighter'));
-    // Explosionen
-    P.fx = (P.fx || []).filter(e => t - e.t0 < 1.4);
-    for (const e of P.fx) { const k = Math.max(0, (t - e.t0) / 1.4), q = S(e.x, e.y); glowAt(ctx, q.x, q.y, 10 + k * 40, '255,170,90', 0.9 * (1 - k)); ctx.strokeStyle = `rgba(255,210,150,${1 - k})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(q.x, q.y, 4 + k * 30, 0, TAU); ctx.stroke(); }
     // Heimkehr: die Heimatwelt leuchtet als Ziel
     if (P.want === 'home') { const h = homeLocal(), q = S(h.x, h.y), pr = (2.2 + state.planets[P.home].size * 0.75) * sz; P.hit = { x: q.x, y: q.y, r: pr + 16 }; ring(ctx, q.x, q.y, pr + 9, t); tag(ctx, q.x, q.y - pr - 18, state.planets[P.home].name); }
   }
@@ -153,279 +143,289 @@
     ctx.restore();
   }
 
-  // ---------- Oberfläche: Kinoränder, Funk, Ziel ----------
+  // Ein Dialogschritt kann mehrere kurze Antworten enthalten. Zeilennummern entsprechen den beiden Sprachfassungen.
+  const speakers = 'FDFFDFKDK-KDKKDK--DKDKDKXKXKDKDKDDKDKDKDKDDKDSDSS--KFDFDFDFDFFDFFDFDDVDVVKSDSSVKDK-D-VVSDSDVDKDKKDK-KDKD';
+  const names = { F:'npFather', D:'npYou', K:'proKade', S:'cnName', V:'varoName', X:'npUnknown' };
+  const line = i => T('np'+i, {planet:P.planet.name});
+  // Eigenes Visier statt eines vorgegebenen Gesichts. Der fremde Sender bleibt anonym.
+  function portrait(k,active) {
+    const talk='data-bare="1" data-talk="'+(active?'1':'0')+'"';
+    if (k==='V') return UI().figure('varo',52,talk);
+    if(k==='D')return '<svg viewBox="0 0 56 60" aria-hidden="true"><path fill="#475a78" d="M1 60v-7l17-10h20l17 10v7"/><path fill="#101c33" stroke="#d3ae70" d="M14 35h28l-3 15-11 7-11-7z"/><path fill="#a8bdce" d="M9 29V19Q10 3 28 3t19 16v14l-8 9-11 6-12-6z"/><path d="M11 20Q28 13 45 20v9l-8 8H19l-8-8z" fill="#121e37" stroke="#ffe0a2" stroke-width="2"/><path fill="#417e9f" d="M13 21q14-5 30 0l-20 1-10 6z"/><path fill="#ffd379" d="M25 4h6v10h-6zM6 22h5v13H6zM45 22h5v13h-5z"/><path stroke="#203041" stroke-width="2" d="M23 41h10M25 44h6"/></svg>';
+    if(k==='X')return '<svg viewBox="0 0 56 60" aria-hidden="true"><g fill="none" stroke="currentColor"><circle cx="28" cy="30" r="22" opacity=".45"/><path stroke-width="2" d="M2 30h8l4-9 5 18 6-28 6 38 6-28 4 16 4-7h9"/></g></svg>';
+    const attr={F:'data-elder="1" data-seed="5"',K:'data-advisor="1"',S:'data-who="solen" data-seed="4"'}[k];
+    return '<canvas class="face" width="52" height="60" data-species="human" data-color="'+(k==='F'?'#9d7242':P.color)+'" '+talk+' '+attr+'></canvas>';
+  }
   function hud(s) {
-    const f = s.factions[0], hs = s.systems[P.sys];
-    const el = document.createElement('div'); el.id = 'prolog-hud';
-    el.innerHTML = `<div class="pro-click"></div><i class="pro-bar top"></i><i class="pro-bar bot"></i>
-      <div class="pro-cap"><small>${T('proWhen')}</small><b>${esc(T('proSys', { sys: hs.name }))}</b></div>
-      <div class="pro-goal" hidden><span class="pro-goal-ico">${I('goal')}</span><div><b></b><small></small></div></div>
-      <div class="pro-radio" hidden><canvas class="face advisor" width="64" height="74" data-species="human" data-color="${f.color}" data-advisor="1" data-bare="1"></canvas>
-        <div class="grow"><div class="pro-who"><b>${T('proKade')}</b><small>${I('send')} ${T('proKadeRole')}</small></div><p class="pro-text"></p></div>
-        <button class="btn primary pro-next">${I('next')} ${T('proNext')}</button></div>
-      <button class="btn pro-skip">${T('proSkip')} ${I('next')}</button>
-      <div class="pro-title" hidden></div>`;
-    document.body.appendChild(el);
-    P.el = el;
-    UI().faces = [...document.querySelectorAll('canvas.face')];
-    const click = el.querySelector('.pro-click');
-    const at = e => { const r = document.getElementById('map').getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
-    const onTarget = e => { const q = at(e); return P.want && P.hit && Math.hypot(q.x - P.hit.x, q.y - P.hit.y) <= P.hit.r; };
-    click.addEventListener('mousemove', e => { click.style.cursor = onTarget(e) ? 'pointer' : 'default'; });
-    click.addEventListener('click', e => {
-      if (!P.want) { if (!el.querySelector('.pro-radio').hidden) next(); return; }
-      if (onTarget(e)) { const w = P.wantDone; P.want = null; P.hit = null; click.style.cursor = 'default'; ST.Audio.sfx('select'); w && w(); }
-      else ST.Audio.sfx('click');
-    });
-    el.querySelector('.pro-next').onclick = () => next();
-    el.querySelector('.pro-skip').onclick = () => { ST.Audio.sfx('click'); P.abort && P.abort(); };
-    P.key = e => { if (e.key === 'Enter' || e.key === ' ') { if (document.getElementById('modal-root').classList.contains('open')) return; e.preventDefault(); next(); } };
-    window.addEventListener('keydown', P.key);
-  }
-  // Funkspruch abtippen; Weiter zeigt erst den ganzen Text, dann geht es weiter
-  function say(key, o) {
-    o = o || {};
-    const box = P.el.querySelector('.pro-radio'), p = box.querySelector('.pro-text'), face = box.querySelector('canvas.face'), nb = box.querySelector('.pro-next');
-    const txt = T(key, o.p);
-    box.hidden = false; box.classList.remove('in'); void box.offsetWidth; box.classList.add('in');
-    nb.hidden = !!o.auto; nb.innerHTML = o.btn || `${I('next')} ${T('proNext')}`;
-    clearInterval(P.typer); let i = 0; p.textContent = ''; face.dataset.talk = '1';
-    ST.Audio.sfx('tip');
-    P.typer = setInterval(() => { i += 2; p.textContent = txt.slice(0, i); if (i >= txt.length) { clearInterval(P.typer); face.dataset.talk = '0'; } }, 26);
-    return new Promise(res => {
-      P.next = () => { if (p.textContent.length < txt.length) { clearInterval(P.typer); p.textContent = txt; face.dataset.talk = '0'; return; } P.next = null; if (!o.keep) box.hidden = true; res(); };
-      if (o.auto) setTimeout(() => { if (P.next) { clearInterval(P.typer); p.textContent = txt; face.dataset.talk = '0'; } }, Math.min(9000, txt.length * 26 + 400));
-      if (o.auto) res();
-    });
-  }
-  function next() { if (P.next) { ST.Audio.sfx('click'); P.next(); } }
-  function hideRadio() { if (P.el) { P.el.querySelector('.pro-radio').hidden = true; P.next = null; } }
-  function goal(key, hint, want, par) {
-    const g = P.el.querySelector('.pro-goal');
-    g.querySelector('b').textContent = T(key, par); g.querySelector('small').textContent = hint ? T(hint, par) : '';
-    g.hidden = false; g.classList.remove('in'); void g.offsetWidth; g.classList.add('in');
-    if (!want) return Promise.resolve();
-    P.want = want;
-    return new Promise(res => { P.wantDone = res; });
-  }
-  const clearGoal = () => { if (P.el) P.el.querySelector('.pro-goal').hidden = true; };
-  function fly(to, speed, arriveR) { P.to = to; P.speed = speed || 34; P.arriveR = arriveR || 2.5; return new Promise(res => { P.arrive = () => { P.to = null; P.anchor = typeof to === 'function' ? to() : to; res(); }; }); }
-
-  // ---------- Szenenfenster ----------
-  function opening(s) {
-    const f = s.factions[0], pl = s.planets[P.home];
-    return new Promise(res => {
-      let choice = 'go';
-      const m = UI().openModal(`<div class="event-modal moment-modal story-modal pro-open">
-        <div class="event-stage"><canvas class="scene fit ev-scene" width="680" height="300" data-scene="ev:prolog" data-planet="${pl.id}" data-color="${f.color}"></canvas>
-          <div class="disc-badge m-badge story-badge">${T('proKicker')}</div>
-          <div class="event-hero"><div class="grow"><div class="sub">${I('fleet')} ${T('proWhen')}</div><h2>${T('proTitle')}</h2></div></div></div>
-        <p class="lead">${T('proOpen', { planet: esc(pl.name) })}</p><p class="pro-hook">${T('proOpenHook')}</p>
-        <div class="arr-foot"><button class="btn pro-skip-b">${T('proSkip')}</button><button class="btn primary pro-go">${I('next')} ${T('proStart')}</button></div></div>`, 'event moment story locked');
-      const bd = document.querySelector('#modal-root .modal-backdrop'); if (bd) bd.removeAttribute('data-action');
-      UI().modalCleanup = () => res(choice);
-      m.querySelector('.pro-go').onclick = () => { choice = 'go'; UI().closeModal(); };
-      m.querySelector('.pro-skip-b').onclick = () => { choice = 'skip'; UI().closeModal(); };
-      ST.Audio.jingle('launch', true) || ST.Audio.sfx('fanfare');
-    });
-  }
-  const solenFig = sz => `<canvas class="face fig" width="${sz}" height="${Math.round(sz * 1.15)}" data-species="human" data-seed="4" data-who="solen" data-color="#6fa8dc" data-talk="1" data-bare="1"></canvas>`;
-  function solenCall() {
-    const fr = sub => UI().vframe({ bg: 'ev:vmbg', kind: 'council', person: solenFig(170), tag: `${I('goal')} ${T('cnName')} · ${T('proSTag')}`, sub, big: true });
-    return UI().vmCall({ cls: 'council-call no-chr', top: T('vmIncoming'), who: T('cnName'), role: T('cnRole'), connect: true,
-      steps: [fr(T('proS1')), fr(T('proS2'))], btns: [`${I('next')} ${T('proNext')}`, `${I('home')} ${T('proGoHome')}`] });
-  }
-  // Abschied am Sterbebett und Krönung unter dem Ratssaal: Bühnenbild wechselt je Schritt, Sprecher mit Untertitel
-  const CROWN = ['narr', 'aurel', 'narr', 'narr', 'varo', 'solen', 'kade', 'narr', 'narr', 'varo', 'solen', 'kade'].map(who => ({ who }));
-  function crown(s) {
-    const f = s.factions[0];
-    const fig = w => w === 'aurel' ? `<canvas class="face fig" width="58" height="67" data-species="human" data-seed="5" data-elder="1" data-color="#8a6a3a" data-bare="1" data-talk="1"></canvas>` : w === 'varo' ? UI().figure('varo', 58, 'data-talk="1" data-bare="1"') : w === 'solen' ? solenFig(58) : w === 'kade' ? `<canvas class="face advisor" width="58" height="67" data-species="human" data-color="${f.color}" data-advisor="1" data-bare="1" data-talk="1"></canvas>` : '';
-    const who = w => w === 'aurel' ? [T('crAurel'), T('crAurelRole')] : w === 'varo' ? [T('varoName'), T('crVaroRole')] : w === 'solen' ? [T('cnName'), T('crSolenRole')] : w === 'kade' ? [T('proKade'), T('crKadeRole')] : [T('crNarr'), ''];
-    return new Promise(res => {
-      const m = UI().openModal(`<div class="event-modal moment-modal story-modal crown-modal">
-        <div class="event-stage"><canvas class="scene fit ev-scene" width="680" height="320" data-scene="ev:crown" data-kind="0" data-color="${f.color}" data-nofade="1"></canvas>
-          <div class="disc-badge m-badge story-badge cr-badge">${T('crPalace')}</div></div>
-        <div class="cr-sub"><div class="cr-fig"></div><div class="grow"><div class="cr-who"></div><p class="cr-text"></p></div></div>
-        <div class="arr-foot"><span class="cr-dots">${CROWN.map(() => '<i></i>').join('')}</span><button class="btn primary cr-next"></button></div></div>`, 'event moment story locked');
-      const bd = document.querySelector('#modal-root .modal-backdrop'); if (bd) bd.removeAttribute('data-action');
-      const cv = m.querySelector('canvas.scene'), sub = m.querySelector('.cr-sub'), txt = m.querySelector('.cr-text'), nb = m.querySelector('.cr-next');
-      let step = -1, typer = null, full = '', knell = null;
-      const show = () => {
-        const c = CROWN[step], [name, role] = who(c.who);
-        // Die Glocke des Ratssaals schlägt nur beim Abschied, bis es weitergeht
-        clearInterval(knell); knell = null;
-        cv.dataset.kind = step; delete cv.dataset.t0;
-        sub.classList.toggle('narr', c.who === 'narr'); sub.classList.remove('in'); void sub.offsetWidth; sub.classList.add('in');
-        m.querySelector('.cr-fig').innerHTML = fig(c.who);
-        m.querySelector('.cr-who').innerHTML = `<b>${name}</b>${role ? `<small>${role}</small>` : ''}`;
-        m.querySelectorAll('.cr-dots i').forEach((d, i) => d.classList.toggle('on', i <= step));
-        nb.innerHTML = step === CROWN.length - 1 ? `${I('rank')} ${T('crBegin')}` : `${I('next')} ${T('proNext')}`;
-        UI().faces = [...document.querySelectorAll('canvas.face')];
-        full = T('cr' + step); let i = 0; txt.textContent = ''; clearInterval(typer);
-        typer = setInterval(() => { i += 2; txt.textContent = full.slice(0, i); if (i >= full.length) clearInterval(typer); }, 24);
-        m.querySelector('.cr-badge').textContent = T(step < 3 ? 'crPalace' : 'crTitle');
-        if (step === 8) ST.Audio.jingle('rank', true) || ST.Audio.sfx('fanfare');
-        else if (step === 7) ST.Audio.jingle('discovery', true) || ST.Audio.sfx('research');
-        else if (step === 2) { ST.Audio.sfx('knell'); knell = setInterval(() => ST.Audio.sfx('knell'), 4200); }
-        else ST.Audio.sfx('select');
-      };
-      const adv = () => {
-        if (step >= 0 && txt.textContent.length < full.length) { clearInterval(typer); txt.textContent = full; return; }
-        if (step >= CROWN.length - 1) { UI().closeModal(); return; }
-        step++; show();
-      };
-      nb.onclick = adv; m.querySelector('.event-stage').onclick = adv;
-      UI().modalCleanup = () => { clearInterval(typer); clearInterval(knell); P.crownNext = null; res(); };
-      P.crownNext = adv;
-      adv();
-    });
-  }
-
-  // ---------- Kampf gegen die Schwarzflaggen in der echten Kampfansicht ----------
-  // Läuft auf einer Kopie der Flottenliste: Der Prolog verändert den Spielstand nicht.
-  async function fight(s) {
-    const H = ST.Home, C = ST.Combat;
-    H.ensurePirates(s);
-    const pf = s.factions[H.PIRATES], f = s.factions[0];
-    const keep = { fleets: s.fleets, rng: s.rng, nextId: s.nextId, pfc: pf.fleetCounter, fc: f.fleetCounter, reports: s.reports && s.reports.length };
-    const mine = s.fleets.find(x => x.owner === 0 && x.systemId === P.sys && (x.ships.fighter || 0) > 0);
-    s.fleets = [];
-    const me = G.createFleet(s, 0, P.sys, { fighter: 2 }); if (mine) me.name = mine.name;
-    const pir = G.createFleet(s, H.PIRATES, P.sys, { gunboat: 1, fighter: 1 }); pir.name = T('pirFleet');
-    let won = true;
-    try {
-      const b = C.createBattle(s, P.sys, 0, H.PIRATES);
-      C.aiTactics(s, b, 'D');
-      await ST.CombatUI.resolve(s, b, 'A');
-      won = b.winner === 'A' || b.retreated === 'D';
-    } finally {
-      s.fleets = keep.fleets; s.rng = keep.rng; s.nextId = keep.nextId; pf.fleetCounter = keep.pfc; f.fleetCounter = keep.fc;
-      if (s.reports && keep.reports != null) s.reports.length = keep.reports;
-    }
-    return won;
-  }
-
-  // ---------- Ablauf ----------
-  async function run(s) {
-    const f = s.factions[0], h = s.planets[f.home];
-    if (!h || P.on) return;
-    P.on = true; P.fading = false; P.sys = h.systemId; P.home = h.id; P.hIdx = -1; P.ships = []; P.pir = []; P.fx = []; P.sig = null; P.stone = false; P.beam = null; P.flare = null; P.dust = null; P.want = null; P.to = null; P.anchor = null;
-    P.abortP = new Promise((_, rej) => { P.abort = () => rej(SKIP); }); P.abortP.catch(() => {});
-    document.body.classList.add('prolog');
-    const R = Rn().R, sys = s.systems[P.sys];
-    Rn().resize(); R.sel = null; UI().view = null;
-    Rn().centerOn(sys.x, sys.y); R.cam.zoom = 1.1;
-    P.k = 1; P.kT = 1; R.pro = P;
-    ST.Audio.setMood('calm');
-    let skipped = false;
-    try {
-      const c = await opening(s);
-      if (c === 'skip') throw SKIP;
-      hud(s);
-      // Kamera taucht ins Heimatsystem ein
-      const fit = () => Math.max(2.4, Math.min(7, 0.42 * Math.min(R.w, R.h) / ((P.belt || 80) * Math.sqrt(R.cam.zoom))));
-      P.kT = fit();
-      await guard(sleep(1600));
-      // Start von der Heimatwelt
-      const h0 = homeLocal(); P.ships = [newShip(h0), newShip(h0)];
-      // Das Signal liegt seitlich im Gürtel (links oder rechts, weg von Ziel- und Funkkasten), fern der Heimatwelt
-      const br = P.belt || 80, ha = h0.x > 0 ? Math.PI + (h0.y > 0 ? -0.25 : 0.25) : (h0.y > 0 ? -0.25 : 0.25), sig = { x: Math.cos(ha) * br, y: Math.sin(ha) * br };
-      // Wartepunkt nach dem Start: zwischen Heimatwelt und Gürtel, in Richtung Bildmitte
-      const ma = Math.atan2(h0.y, h0.x) + Math.sign(Math.sin(ha - Math.atan2(h0.y, h0.x)) || 1) * 0.7, mr = (len(h0) + br) / 2;
-      await guard(fly({ x: Math.cos(ma) * mr * 0.8, y: Math.sin(ma) * mr * 0.55 }, 26));
-      await guard(say('proK1'));
-      P.sig = sig;
-      ST.Audio.sfx('incoming');
-      await guard(say('proK2'));
-      await guard(goal('proGoalSignal', 'proGoalSignalH', 'signal'));
-      clearGoal();
-      const d = len(P.sig), stop = { x: P.sig.x / d * (d - 10), y: P.sig.y / d * (d - 10) };
-      await guard(fly(stop, 38));
-      P.stone = true; ST.Audio.jingle('discovery', true) || ST.Audio.sfx('research');
-      await guard(say('proK3'));
-      // Schwarzflaggen aus dem Schatten des Gürtels
-      const ang = Math.atan2(P.sig.y, P.sig.x), px = Math.cos(ang + Math.PI / 2), py = Math.sin(ang + Math.PI / 2);
-      P.pir = [-1, 1].map(sd => { const sx = P.sig.x * 1.22 + px * sd * 12, sy = P.sig.y * 1.22 + py * sd * 12, q = { x: sx, y: sy, ang: ang + Math.PI, trail: [], a: 1 };
-        q.tx = P.sig.x * 1.02 + px * sd * 9; q.ty = P.sig.y * 1.02 + py * sd * 9; return q; });
-      ST.Audio.setMood('tension'); ST.Audio.jingle('threat', true) || ST.Audio.sfx('alarm');
-      await guard(sleep(900));
-      await guard(say('proK4', { btn: `${I('sword')} ${T('proFight')}` }));
-      goal('proGoalFight');
-      const won = await guard(fight(s));
-      clearGoal();
-      ST.Audio.setMood('tension');
-      const t0 = Rn().R.time;
-      if (won) {
-        for (const q of P.pir) { P.fx.push({ x: q.x, y: q.y, t0: t0 + Math.random() * 0.3 }); q.a = 0; } ST.Audio.sfx('explosion');
-        await guard(sleep(900));
-        await guard(say('proK5w'));
-      } else {
-        // Verloren: Wir ziehen uns sichtbar zurück, die Schwarzflaggen bleiben am Stein. Dann erwacht der Stein und vertreibt sie.
-        for (const q of P.pir) { q.guard = true; q.tx = P.sig.x + (q.tx - P.sig.x) * 0.7; q.ty = P.sig.y + (q.ty - P.sig.y) * 0.7; }
-        const ds = len(P.sig), back = { x: P.sig.x / ds * Math.max(ds * 0.45, ds - 42), y: P.sig.y / ds * Math.max(ds * 0.45, ds - 42) };
-        await guard(Promise.all([fly(back, 30), say('proK5l')]));
-        P.flare = Rn().R.time; ST.Audio.sfx('alarm');
-        await guard(sleep(1100));
-        for (const q of P.pir) { q.flee = true; q.fs = 46; q.fa = Math.atan2(q.y - P.sig.y, q.x - P.sig.x) + (Math.random() - 0.5) * 0.5; }
-        await guard(sleep(800));
-        await guard(say('proK5l2'));
+    const el = P.el = document.createElement('div');
+    el.id='prolog-hud';
+    el.innerHTML = '<div class="pro-click"></div><i class="pro-bar top"></i><i class="pro-bar bot"></i>'+
+      '<div class="np-stage"><canvas width="1360" height="640" aria-hidden="true"></canvas></div>'+
+      '<div class="pro-cap"><small></small><b></b></div><button class="btn pro-skip">'+T('proSkip')+'</button>'+
+      '<button class="pro-goal" hidden><span class="pro-goal-ico">'+I('goal')+'</span><span><b></b><small></small></span></button>'+
+      '<section class="np-card" hidden><div class="np-content" aria-live="polite"></div><div class="np-buttons"></div></section>'+
+      '<div class="pro-title" hidden></div>';
+    document.body.append(el);
+    P.screen=el.querySelector('.np-stage');
+    P.card=el.querySelector('.np-card');
+    P.buttons=el.querySelector('.np-buttons');
+    P.goal=el.querySelector('.pro-goal');
+    const click=el.querySelector('.pro-click');
+    const hit=e=>{
+      const r=document.getElementById('map').getBoundingClientRect();
+      return P.want && P.hit && Math.hypot(e.clientX-r.left-P.hit.x,e.clientY-r.top-P.hit.y)<=P.hit.r;
+    };
+    click.onmousemove=e=>{click.style.cursor=hit(e)?'pointer':'default';};
+    click.onclick=e=>{if(hit(e)) P.goal.click();};
+    el.querySelector('.pro-skip').onclick=()=>P.abort();
+    P.key=e=>{
+      if (!P.on || e.repeat || !['Enter',' '].includes(e.key) || el.contains(e.target) && e.target.tagName==='BUTTON') return;
+      e.preventDefault();
+      if (P.want) P.goal.click();
+      else if (!P.card.hidden && P.buttons.childElementCount===1) P.buttons.firstElementChild.click();
+    };
+    window.addEventListener('keydown',P.key);
+    const ctx=P.screen.firstElementChild.getContext('2d');
+    ctx.scale(2,2);
+    let last=-1;
+    const frame=now=>{
+      if (!P.on || P.el!==el) return;
+      if (!P.screen.hidden && P.scene && now-last>=32) {
+        last=now;
+        try { ST.Patrol.draw(ctx,P,now/1000); }
+        catch(e) { console.error(e); P.abort(); return; }
       }
-      P.pir = [];
-      // Der Stein feuert auf die Hauptstadt und zerfällt
-      P.beam = Rn().R.time; ST.Audio.jingle('window', true) || ST.Audio.sfx('research');
-      await guard(sleep(1400));
-      P.dust = Rn().R.time;
-      await guard(sleep(1400));
-      await guard(say('proK6'));
-      ST.Audio.setMood('calm');
-      await guard(solenCall());
-      await guard(goal('proGoalHome', 'proGoalHomeH', 'home', { planet: esc(h.name) }));
-      clearGoal();
-      say('proK7', { auto: true, keep: true });
-      await guard(fly(() => homeLocal(), 40, 3));
-      hideRadio();
-      for (const q of P.ships) q.hidden = true;
-      ST.Audio.sfx('colonize');
-      await guard(sleep(700));
-      ST.Audio.setMood('bright');
-      await guard(crown(s));
-    } catch (e) {
-      if (e !== SKIP) { console.error(e); }
-      skipped = true;
-      if (document.getElementById('modal-root').classList.contains('open')) { UI().modalCleanup = null; UI().closeModal(); }
-    }
-    await finish(s, skipped);
+      P.raf=requestAnimationFrame(frame);
+    };
+    P.raf=requestAnimationFrame(frame);
   }
+  function scene(id, act, place) {
+    if (act) P.act=act;
+    const now=performance.now()/1000;
+    if (id!==P.scene) P.since=now;
+    P.scene=id;
+    P.screen.hidden=id==='map';
+    P.el.dataset.scene=id;
+    P.el.querySelector('.pro-cap small').textContent=T('proTitle')+'   ·   '+P.act+' / 5';
+    P.el.querySelector('.pro-cap b').textContent=T(place || 'npAct'+P.act,{planet:P.planet.name});
+  }
+  function page(start,end=start,action='proNext') {
+    const rows=[];
+    for(let i=start;i<=end;i++){
+      const k=speakers[i];
+      const side=k==='D'?' np-mine':'';
+      rows.push('<div class="np-row np-'+k+side+'"><div class="np-portrait" aria-hidden="true">'+portrait(k,i===end)+
+        '</div><div class="np-speech"><b>'+T(names[k])+'</b><span>'+esc(line(i))+'</span></div></div>');
+    }
+    return promptPage(start,rows.join(''),action);
+  }
+  function promptPage(id,body,action) {
+    const content=P.card.querySelector('.np-content');
+    content.innerHTML=body;
+    content.scrollTop=0;
+    P.el.dataset.page=id;
+    P.card.hidden=false;
+    P.card.classList.toggle('np-short',id==='npChild'||id==='npBlink'||id==='npLast');
+    UI().faces=[...document.querySelectorAll('canvas.face')];
+    P.buttons.replaceChildren();
+    return guard(new Promise(resolve=>{
+      const choice=action==='choose';
+      for(const key of choice?['npA','npB']:[action]){
+        const b=document.createElement('button');
+        b.className='btn '+(choice?'np-choice':'primary pro-next');
+        b.textContent=T(key);
+        b.dataset.step=key;
+        b.onclick=()=>{
+          if(P.card.hidden || !P.on) return;
+          ST.Audio.sfx('click'); P.card.hidden=true; resolve(key);
+        };
+        P.buttons.append(b);
+      }
+    }));
+  }
+  function goal(id,want) {
+    const g=P.goal;
+    g.querySelector('b').textContent=line(id);
+    g.querySelector('small').textContent=line(id+1);
+    g.hidden=false; P.want=want; P.hit=null;
+    return guard(new Promise(resolve=>{
+      g.onclick=()=>{
+        g.hidden=true; g.onclick=null; P.want=null; P.hit=null; ST.Audio.sfx('select'); resolve();
+      };
+    }));
+  }
+  function fly(to,speed=38,r=2.5) {
+    P.to=to; P.arriveR=r; P.speed=speed;
+    return guard(new Promise(resolve=>{
+      P.arrive=()=>{P.to=null; P.anchor=typeof to==='function'?to():to; resolve();};
+    }));
+  }
+  const pause=ms=>guard(sleep(P.still?Math.min(ms,140):ms));
+  const caption=(key,button='proNext')=>promptPage(key,'<p class="np-caption">'+T(key)+'</p>',button);
+  async function patrol() {
+    scene('bed',1);
+    await page(0,2);
+    await page(3,5);
+    scene('orbit',1,'npHome');
+    ST.Audio.jingle('launch',true);
+    await page(6,7);
+    scene('window');
+    await page(8,8,'np9');
+    scene('greet');
+    await pause(2100);
+    if(P.still) await caption('npBlink');
+    scene('orbit',1,'npHome');
+    await page(10,11);
+    await page(12);
+    const home=homeLocal(), br=P.belt||80, ang=(home.x>0?Math.PI:0)+(home.y>0?-0.22:0.22);
+    P.ships=[newShip(home),newShip(home)];
+    P.sig={x:br*Math.cos(ang),y:br*Math.sin(ang)};
+    scene('map',2);
+    ST.Audio.sfx('incoming');
+    await page(13,15);
+    await goal(16,'signal');
+    await fly({x:P.sig.x*0.87,y:P.sig.y*0.87});
+    P.stone=true;
+    ST.Audio.jingle('discovery',true);
+    scene('stone');
+    await page(18,19);
+    scene('memory'); await pause(1400);
+    scene('glyph');
+    await page(20,22); await page(23);
 
-  async function finish(s, skipped) {
-    const f = s.factions[0], h = s.planets[f.home];
-    clearInterval(P.typer);
-    if (P.key) window.removeEventListener('keydown', P.key);
-    P.on = false; P.want = null; P.next = null; P.ships = []; P.pir = [];
-    s.prolog = { done: true, skipped: !!skipped };
-    // Varo hat sich im Prolog schon vorgestellt: die Vorstellung der Kammer entfällt
-    if (!skipped) f.chamberIntro = s.turn;
-    document.body.classList.remove('prolog');
-    document.body.classList.add('prolog-out');
-    Rn().resize();
-    const sys = s.systems[P.sys]; Rn().centerOn(sys.x, sys.y); Rn().R.cam.zoom = 1.1;
-    P.kT = 1; P.fading = true;
-    if (!P.el) Rn().R.pro = null;
-    UI().view = h && h.owner === 0 ? { type: 'planet', id: h.id } : null;
-    Rn().R.sel = { type: 'system', id: P.sys };
-    UI().refresh();
-    ST.Main.paintShipIcons(document);
+    ST.Audio.setMood('tension');
+    scene('pirates',3);
+    await page(24,25);
+    await page(26);
+    ST.Audio.sfx('explosion');
+    scene('hit'); await pause(950);
+    P.path=await page(27,29,'choose');
+    ST.Audio.sfx('pursuit');
+    if(P.path==='npA'){
+      scene('cover'); await page(30,32);
+      scene('gap'); await page(33);
+      scene('answer'); await pause(2100);
+      await page(34);
+    }else{
+      scene('bait'); await page(35,36);
+      scene('loop'); await page(37,38);
+      scene('answer'); await pause(2100);
+      await page(39);
+    }
+    scene('break');
+    await pause(1200); await page(40,41);
+    scene('map',4);
+    P.flare=Rn().R.time;
+    await pause(850);
+    P.beam=Rn().R.time;
+    ST.Audio.jingle('window',true);
+    await pause(1350);
+    P.dust=Rn().R.time; await pause(1200);
     ST.Audio.setMood('calm');
-    if (P.el) {
-      const tt = P.el.querySelector('.pro-title');
-      tt.innerHTML = `<b>${T('crAfter', { planet: esc(h.name) })}</b>`; tt.hidden = false;
-      P.el.classList.add('out');
-      await sleep(3000);
-      P.el.remove(); P.el = null;
-    }
-    document.body.classList.remove('prolog-out');
-    ST.Save.autosave(s);
+    scene('impact');
+    await page(42,44);
+    await page(45,46); await page(47,48);
+    scene('map');
+    await goal(49,'home');
+    await page(51,51,'npFly');
+    await fly(homeLocal,40,3);
+    P.ships=[];
+    scene('landing',5,'npPalace');
+    ST.Audio.sfx('colonize'); await pause(3200);
   }
 
-  ST.Prolog = { run, draw, active: () => P.on, P };
+  async function succession() {
+    scene('bed',5,'npPalace');
+    await page(52,54); await page(55,56); await page(57,58); await page(59,60);
+    scene('bridge',5,'npPalace');
+    await page(61,63);
+    scene('bed',5,'npPalace');
+    await page(64); await page(65,66); await page(67,68);
+    scene('door',5,'npPalace');
+    await pause(1500);
+    scene('farewell',5,'npPalace');
+    // Die Glocken laufen durch den Übergang. Der Text bleibt bis zum Weiterlesen stehen.
+    ST.Audio.sfx('knell');
+    let strikes=1;
+    P.knell=setInterval(()=>{ ST.Audio.sfx('knell'); if(++strikes===8) clearInterval(P.knell); },1850);
+    await caption('npLast','npMorning');
+    scene('stairs',5,'npBelow');
+    await page(69,70); await page(71);
+    scene('threshold',5,'npBelow');
+    await page(72,73);
+    scene('council',5);
+    await page(74,76); await page(77);
+    scene('socket');
+    await page(78); await page(79,81,'np82');
+    scene('place'); ST.Audio.sfx('research'); await pause(1300);
+    await page(83,83,'np84');
+    scene('crowned'); ST.Audio.jingle('rank',true); await pause(3000);
+    await page(85,86); await page(87,88); await page(89,90);
+    scene('rise');
+    await page(91,92);
+    scene('square',5,'npSquare');
+    if(P.path==='npA') await page(93,95);
+    else await page(96,98);
+    scene('child',5,'npSquare'); await pause(1100);
+    await caption('npChild','np99');
+    scene('reply',5,'npSquare'); await pause(1800);
+    await page(100,101); await page(102,103,'npEnd');
+    scene('leave',5,'npSquare'); await pause(3800);
+  }
+  async function run(s) {
+    const f=s.factions[0], h=s.planets[f.home];
+    if(!h || P.on) return;
+    Object.assign(P,{on:true,fading:false,planet:h,color:f.color,sys:h.systemId,home:h.id,hIdx:-1,ships:[],
+      sig:null,stone:false,beam:null,flare:null,dust:null,want:null,hit:null,anchor:null,to:null,arrive:null,
+      screen:null,scene:null,path:null,lastT:null,k:1,kT:1,still:window.matchMedia('(prefers-reduced-motion: reduce)').matches});
+    P.abortP=new Promise((_,reject)=>{ P.abort=()=>reject(SKIP); });
+    P.abortP.catch(()=>{});
+    document.body.classList.add('prolog');
+    const R=Rn().R, sys=s.systems[P.sys];
+    Rn().resize(); R.sel=null; UI().view=null;
+    Rn().centerOn(sys.x,sys.y); R.cam.zoom=1.1; R.pro=P;
+    ST.Audio.setMood('calm');
+    let skipped=false;
+    try {
+      hud(s);
+      const planets=G.visiblePlanets(s,0,sys);
+      P.hIdx=planets.findIndex(p=>p.id===h.id);
+      P.belt=48+Math.max(0,planets.length-1)*11;
+      P.kT=Math.max(1.35,Math.min(7,0.40*Math.min(R.w,R.h)/(P.belt*Math.sqrt(R.cam.zoom))));
+      await patrol();
+      await succession();
+    } catch (e) {
+      if(e!==SKIP) console.error(e);
+      skipped=true;
+    } finally {
+      P.on=false;
+      cancelAnimationFrame(P.raf); clearInterval(P.knell);
+      window.removeEventListener('keydown',P.key);
+      P.want=P.hit=P.arrive=P.to=P.path=null; P.ships=[];
+      s.prolog={done:true,skipped};
+      if(!skipped) f.chamberIntro=s.turn;
+      document.body.classList.remove('prolog');
+      document.body.classList.add('prolog-out');
+      Rn().resize(); Rn().centerOn(sys.x,sys.y); R.cam.zoom=1.1;
+      P.kT=1; P.fading=true;
+      UI().view=h.owner===0?{type:'planet',id:h.id}:null;
+      R.sel={type:'system',id:P.sys};
+      UI().refresh(); ST.Main.paintShipIcons(document);
+      ST.Audio.setMood('calm');
+      if(P.el){
+        P.el.classList.add('out');
+        if(!skipped){
+          const title=P.el.querySelector('.pro-title');
+          title.innerHTML='<b>'+esc(T('npAfter',{planet:h.name}))+'</b>'; title.hidden=false;
+          await sleep(P.still?300:2350);
+        }
+        P.el.remove(); P.el=null;
+      }
+      P.screen=P.card=P.buttons=P.goal=P.abort=P.abortP=P.key=P.planet=null;
+      UI().faces=[...document.querySelectorAll('canvas.face')];
+      document.body.classList.remove('prolog-out');
+      ST.UI.autosave(s);
+    }
+  }
+  ST.Prolog={run,draw,active:()=>P.on,P};
 })();

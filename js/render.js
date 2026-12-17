@@ -280,10 +280,13 @@
     const me = state.factions[0];
     const explored = new Set(me.explored);
 
+    if (R.focus && ST.SysView) ST.SysView.step(state, t);
+    if (ST.StrategyMap.draw(ctx, state, R, toScreen, label, hexA, dt)) return;
+
     // Einflussgebiete der Völker
     for (const sys of state.systems) {
       if (!explored.has(sys.id)) continue;
-      const owners = new Set(sys.planets.map(id => state.planets[id].owner).filter(x => x != null));
+      const owners = new Set(G.visiblePlanets(state, 0, sys).map(pl => pl.owner).filter(x => x != null));
       for (const oid of owners) {
         const p = toScreen(sys.x, sys.y);
         const r = 95 * z;
@@ -294,14 +297,13 @@
     }
 
     // Systemansicht: ein System ist groß aufgezoomt (wie im Prolog), die weite Karte tritt zurück
-    if (R.focus && ST.SysView) ST.SysView.step(state, t);
     const foc = R.pro || R.focus;
     // Die weite Karte blendet beim Hineinzoomen weich aus und beim Herauszoomen weich ein (Prolog: hart)
     const wideA = !foc ? 1 : R.pro ? (foc.k > 1.25 ? 0 : 1) : Math.max(0, Math.min(1, (2.2 - foc.k) / 1.0)), wide = wideA > 0.01;
     ctx.globalAlpha = wideA;
     // Reichweite der gewählten eigenen Flotte
     const selFleet = R.sel && R.sel.type === 'fleet' ? state.fleets.find(f => f.id === R.sel.id) : null;
-    if (wide && selFleet && selFleet.owner === 0) {
+    if (wide && (R.groupIds || selFleet && selFleet.owner === 0)) {
       const r = G.fleetRange(state, 0) * z;
       ctx.save();
       ctx.fillStyle = 'rgba(77,163,255,0.05)';
@@ -314,9 +316,9 @@
     // Ziviler Verkehr zwischen eigenen bzw. bekannten Systemen (Atmosphäre, keine Spielwirkung)
     if (wide) drawTraffic(ctx, state, explored, z, t);
 
-    // Flugbahnen
+    // Beim Bearbeiten nur den Entwurf der gewählten Flotte zeigen.
     for (const fl of state.fleets) {
-      if (fl.dest == null || !wide) continue;
+      if (fl.dest == null || !wide || (R.routeDraft && fl === selFleet)) continue;
       if (fl.owner !== 0 && !G.isVisible(state, 0, fl)) continue;
       const a = toScreen(fl.x, fl.y), b = toScreen(state.systems[fl.dest].x, state.systems[fl.dest].y);
       ctx.save();
@@ -327,9 +329,34 @@
       ctx.beginPath(); ctx.arc(b.x, b.y, 4, 0, Math.PI * 2); ctx.stroke();
       ctx.restore();
     }
+    // Nur die ausgewählte eigene Route einzeichnen. Beim Planen den Entwurf zeigen.
+    const draft = R.routeDraft;
+    const route = draft ? draft.path : selFleet?.owner === 0 && selFleet.waypoints?.length ? [selFleet.dest, ...selFleet.waypoints] : [];
+    if (wide && route.length && selFleet) {
+      ctx.save();
+      ctx.strokeStyle = '#ffda83'; ctx.lineWidth = 1.8; ctx.setLineDash([6, 5]);
+      const start = toScreen(selFleet.x, selFleet.y);
+      ctx.beginPath(); ctx.moveTo(start.x, start.y);
+      for (const id of route) {
+        const sys = state.systems[id], at = toScreen(sys.x, sys.y);
+        ctx.lineTo(at.x, at.y);
+      }
+      ctx.stroke(); ctx.restore();
+    }
     // Zielvorschau
     const hovSys = R.hover && (R.hover.type === 'system' ? R.hover.id : (R.hover.type === 'planet' || R.hover.type === 'idle') ? state.planets[R.hover.id].systemId : null);
-    if (wide && selFleet && selFleet.owner === 0 && hovSys != null) {
+    if (wide && R.groupIds && hovSys != null) {
+      const sys = state.systems[hovSys], b = toScreen(sys.x, sys.y);
+      ctx.save();
+      ctx.strokeStyle = G.inRange(state, 0, sys) ? 'rgba(120,220,140,.8)' : 'rgba(255,90,90,.8)';
+      ctx.lineWidth = 1.6; ctx.setLineDash([2, 4]); ctx.beginPath();
+      for (const f of state.fleets) if (f.owner === 0 && R.groupIds.includes(f.id)) {
+        const from = state.systems[draft?.path.at(-1)] || f;
+        const a = toScreen(from.x, from.y);
+        ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+      }
+      ctx.stroke(); ctx.restore();
+    } else if (wide && selFleet && selFleet.owner === 0 && hovSys != null) {
       const sys = state.systems[hovSys];
       const a = toScreen(selFleet.x, selFleet.y), b = toScreen(sys.x, sys.y);
       const ok = G.inRange(state, 0, sys);
@@ -513,6 +540,15 @@
     }
     ctx.globalAlpha = 1;
 
+    // Nummern über den Sternen, auch bei einer Rückkehr zum gleichen System.
+    if (wide && route.length) {
+      const stops = new Map();
+      route.forEach((id, i) => stops.set(id, stops.has(id) ? stops.get(id) + ' · ' + (i + 1) : String(i + 1)));
+      for (const [id, nums] of stops) {
+        const sys = state.systems[id], at = toScreen(sys.x, sys.y);
+        label(ctx, at.x, at.y - 22, nums, '#ffda83', 'center', true, 14);
+      }
+    }
     // Kometen
     R.nextComet -= dt;
     if (R.nextComet <= 0) {
@@ -715,6 +751,24 @@
 
   // Treffertest für Mausklicks
   function hitTest(state, sx, sy) {
+    if (R.layerHits && !R.destMode && !R.focus) {
+      let best = null, nearest = Infinity;
+      for (const point of R.layerHits) {
+        const d = Math.hypot(sx - point.x, sy - point.y);
+        if (d <= point.r && d < nearest) { best = point; nearest = d; }
+      }
+      return best && { type: best.type, id: best.id };
+    }
+    // Beim Planen bleibt der Stern auch bei überlagernden Flottensymbolen anklickbar.
+    if (R.routeDraft && !R.focus) {
+      let closest = null, radius = 10;
+      for (const sys of state.systems) {
+        if (!ST.Home.inSky(state, 0, sys.id)) continue;
+        const p = toScreen(sys.x, sys.y), d = Math.hypot(sx - p.x, sy - p.y);
+        if (d < radius) { radius = d; closest = sys; }
+      }
+      if (closest) return { type: 'system', id: closest.id };
+    }
     if (R.fleetPos) {
       for (let i = R.fleetPos.length - 1; i >= 0; i--) {
         const f = R.fleetPos[i];

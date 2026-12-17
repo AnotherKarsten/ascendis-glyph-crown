@@ -30,8 +30,135 @@
   const pct = v => Math.round(v * 100);
   function taskGoal(s, f, h, t) {
     if (t.id === 'works') return T('htG_works', { a: Math.min(3, G.bl(h, 'factory')), b: Math.min(3, G.bl(h, 'mine')) });
-    if (t.id === 'growth') return T('htG_growth', { a: Math.min(2, G.bl(h, 'farm')), b: fmt(Math.min(18, h.pop), 0) });
+    if (t.id === 'growth') return T('htG_growth', { a: Math.min(2, G.bl(h, 'farm')), b: fmt(Math.floor(Math.min(18, h.pop)*10)/10, 1) });
     return T('htG_' + t.id, { a: t.have, n: t.need });
+  }
+  // Gemeinsame Hinweise für das Pfadziel, das Fragezeichen und „Zeigen“.
+  function pathAdvice(s,id) {
+    const f=s.factions[0], h=s.planets[f.home];
+    if (!h || h.owner!==0) return null;
+    const queued=(kind,key) => h.queue.find(q=>q.kind===kind && (!key || key===q.id));
+    const warship=h.queue.find(q=>q.kind==='ship' && D.SHIPS[q.id] && !D.SHIPS[q.id].civil);
+    const b={observatory:'radar',port:'spaceport',defend:'battery'}[id];
+    const ship=id==='yard' ? 'fighter' : id==='colonyShip' ? 'colony' : null;
+    const q=b ? queued('building',b) : id==='yard' ? warship :
+      id==='build' ? queued('building') : ship ? queued('ship',ship) : null;
+    if (q) {
+      const item=T((q.kind==='ship'?'s_':'b_')+q.id);
+      return {text:T('tipInQueue',{item})+' '+T('guideNoRepeat'),short:T('guideQueued',{item}),
+        target:q.kind==='ship'?'ships':'queue',key:q.id,passive:true};
+    }
+    const need=ST.Path.need(s,f,id);
+    if (need?.inv) return {text:T('pathInvTip',{item:T((need.inv==='ship'?'s_':'b_')+need.id)}),
+      short:T('pathInLab'),target:'lab',key:need.id,passive:true};
+    if (need?.b) {
+      const active=f.research.current===need.b && G.canResearch(f,need.b);
+      const n=G.lvl(f,need.b)+1, label=T('t_'+need.b)+' '+n;
+      const goal=T('ps_'+id);
+      return {text:T(active?'guideStudying':'guideStudy',{label,goal})+
+        (n<need.n?' '+T('guideThen',{label:T('t_'+need.b)+' '+need.n}):''),
+        short:active?T('guideOngoing',{label}):label,target:'tech',key:need.b,passive:active};
+    }
+    if (id==='window' && !H().hasObservatory(s,f)) return pathAdvice(s,'observatory') ||
+      {text:T('tut_p_observatoryReady'),target:'building',key:'radar'};
+    if (id==='chamber' && queued('chamber')) return {text:T('tipDigWait'),short:T('tipDigQueued'),target:'queue',key:'chamber',passive:true};
+    if (id==='research' && f.research.current && G.canResearch(f,f.research.current)) {
+      const label=T('t_'+f.research.current)+' '+(G.lvl(f,f.research.current)+1);
+      return {text:T('guideOngoing',{label})+'. '+T('tut_p_research'),short:T('guideOngoing',{label}),target:'research'};
+    }
+    if (id==='window' && H().windowReady(s,f)) return {text:T('reqNextTurn'),target:'turn',passive:true};
+    if (id==='colonyShip' && !G.bl(h,'spaceport') && H().colonyWait(s,f,h)?.why==='port')
+      return pathAdvice(s,'port') || {text:T('cwTip_port'),target:'building',key:'spaceport'};
+    if (id==='build' || b || ship || id==='chamber') {
+      const o=ship ? G.shipOption(s,h,ship,UI().colonyLoad || ST.Save.getPref('colonyLoad','light')) :
+        id==='chamber' ? H().chamberOption(s,h) : G.buildingOption(s,h,b || 'mine');
+      if (!o || o.maxed) return null;
+      if (ship && !G.bl(h,'shipyard')) {
+        const planned=queued('building','shipyard');
+        return {text:planned?T('tipInQueue',{item:T('b_shipyard')}):T('needShipyard'),
+          target:planned?'queue':'building',key:'shipyard',passive:!!planned};
+      }
+      if (o.popShort) return {text:T('guideCrew',{n:fmt(o.popNeed,1),have:fmt(h.pop,1)}),target:'home'};
+      if (!o.affordable && (o.reqOk || o.possible)) {
+        const alt=ST.Requirements.shortage(s,h,o.cost);
+        if (alt) return {...alt,text:T('ps_'+id)+'. '+alt.text};
+      }
+    }
+    return null;
+  }
+
+  // Ein möglicher nächster Schritt. Nur die vorhandenen Bau- und Auftragsregeln abfragen.
+  function taskAdvice(s) {
+    const f=s.factions[0], h=s.planets[f.home];
+    if (!h || h.owner!==0 || !f.sky) return null;
+    const open=H().taskList(s,f).filter(t=>t.done==null);
+    const candidates=[], blocked=[];
+    function shortage(t,o,item) {
+      blocked.push({t,o,item});
+    }
+    function suggest(t, score, text, target, key) {
+      candidates.push({id:t.id,score,text,target,key});
+    }
+    function building(t,b,level,follow) {
+      const o=G.buildingOption(s,h,b);
+      if (G.bl(h,b)>=level) return;
+      if (h.queue.some(q=>q.kind==='building' && q.id===b)) {
+        suggest(t,0,T('tipInQueue',{item:T('b_'+b)})+' '+follow,'queue',b); return;
+      }
+      if (o.tierNeed) {
+        const tier=G.tierOption(s,h);
+        if (tier?.possible && tier.affordable)
+          suggest(t,3,T('tipRaiseTier',{tier:T('tierName'+tier.tier),item:T('b_'+b),n:o.target}),'tier');
+        else if (tier?.possible) shortage(t,tier,T('tierName'+tier.tier));
+        else if (tier && !tier.popOk) suggest(t,4,T('guideTierPop',{n:fmt(tier.pop,1),have:fmt(h.pop,1)}),'home');
+      } else if (o.reqOk && !o.maxed) {
+        if (!o.affordable) shortage(t,o,T('b_'+b));
+        else suggest(t,t.need-t.have===1 ? 1 : 2,T('tipBuildHere',{item:T('b_'+b),n:o.target})+' '+follow,'building',b);
+      }
+    }
+    for (const t of open) {
+      if (t.have>=t.need) { suggest(t,-1,T('tipFinishTurn'),'turn'); continue; }
+      if (t.id==='wall') building(t,'battery',3,T(G.queuedTier(h)>=2?'tipBatteryGoal':'tipBatteryNext'));
+      if (t.id==='works') {
+        building(t,'mine',3,T('tipWorksNext'));
+        building(t,'factory',3,T('tipWorksNext'));
+      }
+      if (t.id==='growth') {
+        if (G.bl(h,'farm')<2) building(t,'farm',2,T('tipFoodNext'));
+        else suggest(t,4,T('tipGrowthWait'),'home');
+      }
+      if (t.id==='guard') {
+        const queued=h.queue.find(q=>q.kind==='ship' && D.SHIPS[q.id] && !D.SHIPS[q.id].civil);
+        if (queued) suggest(t,0,T('tipGuardWait'),'ships',queued.id);
+        else {
+          const fighter=G.shipOption(s,h,'fighter');
+          if (fighter.reqOk && fighter.affordable)
+            suggest(t,t.have===4 ? 1 : 2,T('tipGuardNext',{n:t.need-t.have}),'fighter');
+          else if (fighter.reqOk) shortage(t,fighter,T('s_fighter'));
+        }
+      }
+      if (t.id==='scholar') suggest(t,5,T('tipScholarNext',{n:t.need-t.have}),'research');
+    }
+    // Erst abschließbare Aufgaben und akute Abwehr, dann die kürzeste freie Aufgabe.
+    const threat=H().raidOn(f);
+    const urgent=a=>threat && ['wall','guard'].includes(a.id) && a.score<=3;
+    const rank=a=>a.score<0 ? -2 : urgent(a) ? -1 : a.score;
+    const first=candidates.sort((a,b)=>rank(a)-rank(b) || a.score-b.score || Number(b.id==='wall')-Number(a.id==='wall'))[0];
+    if (first?.score===0 && G.twoLanes(h) && !urgent(first)) {
+      const lane=first.target==='ships'?0:1;
+      const other=candidates.find(a=>a.score>0 && a.score<=3 &&
+        (lane===1 ? a.target==='fighter' : ['building','tier'].includes(a.target)));
+      if (other && !G.laneHead(h,lane) && H().tasksDone(f)+1<H().RULE.tasks)
+        return {...other,text:T('guideParallel',{item:T('htN_'+first.id)})+' '+other.text};
+    }
+    if (first && first.score<4) return first;
+    if (blocked.length) {
+      const budget=ST.Requirements.budget(s);
+      const best=blocked.map(({t,o,item})=>({t,item,alt:ST.Requirements.shortage(s,h,o.cost,budget)}))
+        .filter(x=>x.alt).sort((a,b)=>(a.alt.turns??Infinity)-(b.alt.turns??Infinity))[0];
+      if (best) return {...best.alt,id:best.t.id,text:T('guideFor',{item:best.item})+' '+best.alt.text};
+    }
+    return first || (open.length ? {id:open[0].id,text:T('tipCouncilWait'),target:'home'} : null);
   }
   // Auf der Heimatwelt nur eine Zeile; die Aufträge selbst stehen im Auftragsbuch
   function tasksCard(s, pl) {
@@ -47,10 +174,15 @@
     const f = s.factions[0], h = s.planets[f.home];
     const list = H().taskList(s, f), done = H().tasksDone(f), need = H().RULE.tasks;
     const head = H().windowOpen(f) ? T('htHeadOpen', { n: done, m: list.length }) : T('htHead', { n: Math.min(done, need), m: need });
-    const cards = list.map(t => UI().taskCard({ icon: t.icon, name: T('htN_' + t.id), goalTxt: h ? taskGoal(s, f, h, t) : '', cur: Math.min(t.have, t.need), goal: t.need, done: t.done != null,
-      reward: `<span class="tc-fx">${T('htFx_' + t.fx, { n: pct(t.v) })}</span>`, pin: 'ht:' + t.id, cls: 'tc-council' })).join('');
+    const pick=taskAdvice(s);
+    const guide=pick ? `<div class="council-guide"><div><small>${T('councilPick')}</small>
+      <b>${T('htN_'+pick.id)}</b><p>${pick.text}</p></div>
+      <button class="btn small" data-action="council-show">${I('next')} ${T('pathGo')}</button></div>` : '';
+    const cards = list.sort((a,b)=>Number(b.id===pick?.id)-Number(a.id===pick?.id) ||
+      Number(a.done!=null)-Number(b.done!=null)).map(t => UI().taskCard({ icon: t.icon, name: T('htN_' + t.id), goalTxt: h ? taskGoal(s, f, h, t) : '', cur: Math.min(t.have, t.need), goal: t.need, done: t.done != null,
+      reward: `<span class="tc-fx">${T('htFx_' + t.fx, { n: pct(t.v) })}</span>`, pin: 'ht:' + t.id, cls: 'tc-council'+(t.id===pick?.id?' tc-pick':'') })).join('');
     return `<h3>${I('goal')} ${T('htTitle')}<span class="count" ${UI().tip(head + '<br><br>' + T('htHelp', { n: need }))}>${H().windowOpen(f) ? done : Math.min(done, need)} / ${H().windowOpen(f) ? list.length : need}</span></h3>
-      <div class="tc-list">${cards}</div>`;
+      ${guide}<div class="tc-list">${cards}</div>`;
   }
 
   // ---------- Rat der Hauptstadt: Mira Solen stellt die Aufträge vor und kommentiert sie ----------
@@ -128,23 +260,43 @@
   const invName = key => { const [kind, id] = key.split(':'); return T(({ building: 'b_', ship: 's_', project: 'pj_', tech: 'tc_' })[kind] + id); };
   function fsParams(s, p) {
     const f = s.factions[0], fl = p.fleet != null ? s.fleets.find(x => x.id === p.fleet) : null;
-    return { item: p.key ? invName(p.key) : '', fleet: fl ? esc(fl.name) : '', w: fl ? G.fleetWear(fl) : 0, r: fl ? Math.round(G.failRisk(G.fleetWear(fl)) * 100) : 0,
+    return { ore:ST.Firsts.N.fieldOre, item: p.key ? invName(p.key) : '', fleet: fl ? esc(fl.name) : '', w: fl ? G.fleetWear(fl) : 0, r: fl ? G.failRisk(G.fleetWear(fl)) * 100 : 0,
       name: p.other != null ? esc(s.factions[p.other].name) : '' };
   }
   const fsFrame = (k, sub, tag) => UI().vframe({ bg: 'ev:vmbg', kind: FS_WHO[k].bg, person: fsFig(k, 170), tag: `${I(FS_WHO[k].icon)} ${tag}`, sub, big: true });
+  function greeting(s,p) {
+    const b=p.other, other=s.factions[b], rel=s.diplo[0][b];
+    const stance=other.traits?.stance || 'defensive';
+    const intro=T('envHello',{name:esc(other.name)});
+    const advice=ST.Embassy.incoming(s,b) ? T('envIncoming') :
+      rel==='war' ? T('env_'+stance) : T('envTalk');
+    return [intro,T('envRel_'+rel,{turn:ST.Embassy.truce(s,b)}),advice].join(' ');
+  }
+  function contactNext(s,p) {
+    if (p.kind!=='contact') return '';
+    const button=(act,id,label,icon)=>`<button class="btn small" data-action="${act}" data-id="${id}">${I(icon)} ${label}</button>`;
+    const systems=(p.systems || []).map(id=>button('env-star',id,esc(s.systems[id].name),'star'));
+    const talk=button('env-talk',p.other,T(ST.Embassy.incoming(s,p.other)?'envSeeOffer':'envTalkBtn',
+      {name:esc(s.factions[p.other].name)}),'diplomacy');
+    return `<div class="env-next">${systems.join('')}${talk}</div>`;
+  }
   async function showFirsts(s) {
     const f = s.factions[0];
     while (f.firstPend && f.firstPend.length) {
       const p = f.firstPend[0], k = p.kind, par = fsParams(s, p);
+      if (k==='contact' && !s.factions[p.other]?.alive) { f.firstPend.shift(); continue; }
       const opts = ST.Firsts.options(s, f, p);
-      const reply = UI().replyBox(T('fsAskHead'), opts.map(o => ({ action: 'first-pick', data: `data-opt="${o.opt}" ${o.can ? '' : 'disabled'}`, label: T('fs' + o.opt.toUpperCase() + '_' + k), hint: T('fsH' + o.opt.toUpperCase() + '_' + k), fx: o.fx })));
+      const reply = UI().replyBox(T('fsAskHead'), opts.map(o => ({ action: 'first-pick', data: `data-opt="${o.opt}" ${o.can ? '' : 'disabled'}`, label: T('fs' + o.opt.toUpperCase() + '_' + k), hint: !o.can ? '' : T('fsH' + o.opt.toUpperCase() + '_' + k), fx: o.fx })));
       // Verschleiß: Text nach der echten Ausfallgefahr, die Zahlen stehen darunter
       const say = k === 'wear' && par.r > 0 ? 'fsSay_wearHi' : 'fsSay_' + k;
-      const stats = k === 'wear' ? `<div class="col-stats" ${UI().tip(T('fsStatTip'))}><div class="col-stat"><span class="sub">${I('repair')} ${T('fsStatWear')}</span><b class="warn">${par.w} %</b></div><div class="col-stat"><span class="sub">${I('fleet')} ${T('fsStatFail')}</span><b class="${par.r ? 'neg' : ''}">${T('fsStatFailV', { r: par.r })}</b></div></div>` : '';
-      const steps = [fsFrame(k, T(say, par), `${T('fsName_' + k)} · ${T('fsTag_' + k)}`) + stats, fsFrame(k, T('fsAsk_' + k, par), `${I('help')} ${T('fsFirst_' + k)}`) + reply];
+      const stats = k === 'wear' ? `<div class="col-stats" ${UI().tip(T('fsStatTip'))}><div class="col-stat"><span class="sub">${I('repair')} ${T('fsStatWear')}</span><b class="warn">${par.w} %</b></div><div class="col-stat"><span class="sub">${I('fleet')} ${T('fsStatFail')}</span><b class="${par.r ? 'neg' : ''}">${par.r ? T('fsStatFailV', { r: fmt(par.r, 1) }) : T('fsNoRisk')}</b></div></div>` : '';
+      const ask = k==='contact' && ST.Embassy.incoming(s,p.other) ? 'envOfferFirst' :
+        k==='contact' && opts.some(o=>o.known) ? 'fsKnownContact' :
+        opts.some(o => o.opt !== 'c' && o.can) ? 'fsAsk_' + k : 'fsBlocked_' + k;
+      const steps = [fsFrame(k, k==='contact'?greeting(s,p):T(say, par), `${T('fsName_' + k)} · ${T('fsTag_' + k)}`) + stats, fsFrame(k, T(ask, par), `${I('help')} ${T('fsFirst_' + k)}`) + reply];
       await UI().vmCall({ cls: 'first-call no-chr', top: T('vmIncoming'), who: T('fsName_' + k), role: T('fsRole_' + k), steps, btns: [`${I('next')} ${T('continue')}`, T('continue')], connect: true,
         onStep: st => { if (st === 0) ST.Audio.jingle('discovery', true) || ST.Audio.sfx('research'); } });
-      // Ohne Antwort geschlossen: die Wahl bleibt offen und kommt in der nächsten Runde wieder (dann entscheidet die Regel)
+      // Ohne Antwort geschlossen: die Wahl bleibt offen und kommt in der nächsten Runde wieder (beim Kontakt danach kostenlos abwarten)
       if (f.firstPend[0] === p) break;
     }
   }
@@ -152,10 +304,10 @@
     const s = S(), f = s.factions[0], p = f.firstPend && f.firstPend[0]; if (!p) return;
     const fx = ST.Firsts.apply(s, f, p, opt); if (!fx) { ST.Audio.sfx('error'); return; }
     f.firstPend.shift();
-    ST.Audio.sfx('fanfare');
+    ST.Audio.sfx(opt === 'c' ? 'click' : 'fanfare');
     const par = fsParams(s, p);
     UI().vmReplace && UI().vmReplace(fsFrame(p.kind, T('fsR_' + p.kind + '_' + opt, par), `${I('check')} ${T('fs' + opt.toUpperCase() + '_' + p.kind)}`)
-      + `<div class="story-gain vm-gain"><b>${T('fsResult')}</b>${fxList(fx)}</div>`);
+      + `<div class="story-gain vm-gain"><b>${T('fsResult')}</b>${fxList(fx)}</div>` + contactNext(s,p));
     UI().refresh();
   }
 
@@ -348,7 +500,7 @@
       } else {
         const home = s.planets[s.factions[0].home];
         const sc = `<canvas class="scene" width="120" height="120" data-scene="${x.id}" data-ptype="${home ? home.type : 'terran'}"></canvas>`;
-        await introCard(x.id, T('guideBKicker'), T('b_' + x.id), T('gbWhy_' + x.why, { p: x.fill || 0 }) + ' ' + T('gbText_' + x.id + (x.id === 'depot' && x.fill >= 85 ? '_full' : '')), home && home.owner === 0 ? `<button class="btn primary" data-action="guide-build" data-id="${home.id}">${I('factory')} ${T('guideToBuild')}</button>` : '', sc);
+        await introCard(x.id, T('guideBKicker'), T('b_' + x.id), T('gbWhy_' + x.why, { p: x.fill || 0 }) + ' ' + T('gbText_' + x.id + (x.id === 'depot' && x.fill >= 85 ? '_full' : '')), home && home.owner === 0 ? `<button class="btn primary" data-action="guide-build" data-id="${home.id}" data-b="${x.id}">${I('factory')} ${T('guideToBuild')}</button>` : '', sc);
       }
     }
   }
@@ -395,5 +547,5 @@
     return hidden ? `<${tag} class="b-more${kind === 'ship' ? ' b-more-grid' : ''}"><span class="b-more-ico">${I('lock')}</span><span class="grow sub">${T(kind === 'ship' ? 'bMoreShip' : kind === 'project' ? 'bMoreProj' : 'bMore', { n: hidden })}</span><button class="btn small fixed" data-action="open-research">${I('research')} ${T('btnResearch')}</button></${tag}>` : '';
   }
 
-  ST.HomeUI = { colonyNext, showFirsts, pickFirst, raidCard, showRaidWarn, showCouncil, focusHome, tasksCard, tasksBook, taskToasts, showWindow, chamberCard, showChamber, pickChamber, showIntro, showLiftoff, applyMenus, markSeen, showIntros, introMenu, openMenu, buildFilter, lockedLine, guideOn, MENUS };
+  ST.HomeUI = { colonyNext, showFirsts, pickFirst, raidCard, showRaidWarn, showCouncil, focusHome, tasksCard, tasksBook, taskAdvice, pathAdvice, taskToasts, showWindow, chamberCard, showChamber, pickChamber, showIntro, showLiftoff, applyMenus, markSeen, showIntros, introMenu, openMenu, buildFilter, lockedLine, guideOn, MENUS };
 })();

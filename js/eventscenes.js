@@ -2344,17 +2344,28 @@
     for (let i = 0; i < 3; i++) { const xx = x - s * 0.6 + i * s * 0.6, yy = y - s * (i === 1 ? 0.62 : 0.42), a = 0.4 + 0.6 * lit * (0.7 + 0.3 * Math.sin(t * 3 + i));
       glow(ctx, xx, yy, s * 0.35, '190,140,255', 0.6 * a); ctx.fillStyle = `rgba(${Math.round(150 + 90 * a)},${Math.round(100 + 90 * a)},255,1)`; ctx.beginPath(); ctx.arc(xx, yy, s * 0.1, 0, TAU); ctx.fill(); }
   }
-  // Kniende oder stehende Gestalt: k = 0 steht, 1 kniet mit gesenktem Kopf
-  const kneeler = (ctx, x, base, h, col, k, dir) => {
-    const hh = h * (1 - 0.32 * k);
-    ctx.save(); ctx.translate(x, base); ctx.fillStyle = col;
-    ctx.beginPath(); ctx.moveTo(-hh * 0.16, 0); ctx.quadraticCurveTo(-hh * 0.2, -hh * 0.55, -hh * 0.08, -hh * 0.74); ctx.lineTo(hh * 0.08, -hh * 0.74); ctx.quadraticCurveTo(hh * 0.2, -hh * 0.55, hh * 0.16, 0); ctx.closePath(); ctx.fill();
-    ctx.beginPath(); ctx.arc((dir || 1) * hh * 0.09 * k, -hh * (0.88 - 0.1 * k), hh * 0.11, 0, TAU); ctx.fill();
-    if (k > 0.3) { ctx.beginPath(); ctx.ellipse((dir || 1) * hh * 0.14, -1, hh * 0.18 * k, hh * 0.05, 0, 0, TAU); ctx.fill(); }
-    ctx.restore();
-  };
-  // Prolog-Bühne: 0–2 Sterbezimmer im Palast, 3 Treppe unter den Ratssaal, 4–11 Halle mit Tor, Sockel und Krone
-  // 4 Varo zeigt die Fassung, 5 Solen übergibt die Krone, 6 Kade drängt, 7 Krone in der Fassung leuchtet, 8 aufsetzen: Zeichen golden, alle knien, 9–11 alle knien
+  // Kopf, Kragen und Schultern bleiben auch beim Knien verbunden.
+  function kneeler(c,x,y,h,col,k=0,dir=1) {
+    const s=h*(1-.30*k);
+    c.save(); c.translate(x,y); c.scale(s*dir,s);
+    c.fillStyle=col;
+    c.beginPath(); c.moveTo(-.18,0); c.lineTo(-.12,-.43);
+    c.quadraticCurveTo(-.21,-.70,-.14,-.738);c.lineTo(-.045,-.78);
+    c.lineTo(.047,-.78);c.lineTo(.14,-.738);c.quadraticCurveTo(.19,-.7,.12,-.44);
+    c.lineTo(.19+.11*k,0);c.fill();
+    c.save();c.translate(0,-.745);c.rotate(.65*k);
+    c.fillRect(-.046,-.104,.092,.13);
+    c.beginPath();c.ellipse(0,-.142,.081,.106,0,0,TAU);c.fill();
+    c.restore();
+    c.beginPath();c.moveTo(-.087,-.77);c.lineTo(0,-.71);c.lineTo(.087,-.77);
+    c.lineWidth=.009;c.strokeStyle='#826950';c.stroke();
+    if(k>0.3){c.fillStyle=col;c.beginPath();c.ellipse(.15,-.039,.18*k,.057,0,0,TAU);c.fill();}
+    c.restore();
+  }
+  function patrolFigure(c,x,y,h,col,lean=0){
+    c.save();c.translate(x,y);c.rotate(lean);kneeler(c,0,0,h,col);c.restore();
+  }
+  // 0–2 Palast, 3 Treppe, 4–6 Übergabe, 7 Fassung, 8 Krönung, 10 Aufstehen.
   DRAW.crown = (ctx, W, H, t, pl, o) => {
     const st = +o.kind || 0, age = o.age == null ? 9 : o.age, rgb = '190,150,255', gold = '255,206,110';
     const g0 = ctx.createLinearGradient(0, 0, 0, H); g0.addColorStop(0, '#0a0716'); g0.addColorStop(1, '#030207'); ctx.fillStyle = g0; ctx.fillRect(0, 0, W, H);
@@ -2432,18 +2443,25 @@
       ctx.fillStyle = '#2a2236'; ctx.fillRect(sockX - 22, sockY, 44, H * 0.16); ctx.fillRect(sockX - 30, sockY - 6, 60, 7);
       if (st < 7) { const a = 0.35 + 0.25 * Math.sin(t * 2.5); glow(ctx, sockX, sockY - 4, 30, rgb, 0.3 * a); ctx.strokeStyle = `rgba(${rgb},${0.5 + 0.4 * a})`; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(sockX - 17, sockY - 3); ctx.lineTo(sockX - 17, sockY - 12); ctx.lineTo(sockX - 9, sockY - 7); ctx.lineTo(sockX, sockY - 15); ctx.lineTo(sockX + 9, sockY - 7); ctx.lineTo(sockX + 17, sockY - 12); ctx.lineTo(sockX + 17, sockY - 3); ctx.stroke(); }
       if (st >= 5) kneeler(ctx, cx, base + 6, H * 0.42, '#05030a', 0);
-      if (st === 5 || st === 6) crownShape(ctx, cx + W * 0.2 - 16, base - H * 0.2, 11, 0.1, t);
-      if (st === 7) { const k = clamp(age / 1.6); crownShape(ctx, sockX, sockY - 8, 17, 0.2 + 0.8 * k, t); glow(ctx, sockX, sockY - 10, 40 + 60 * k, '235,225,255', 0.35 * k + 0.1 * Math.sin(t * 6) * k); }
-      if (st >= 8) crownShape(ctx, cx, base + 6 - H * 0.42 * 0.98, 13, 1, t);
+      if (st === 5 || st === 6) {
+        const slide = st===5 ? 0 : clamp(age/1.1);
+        crownShape(ctx, cx + (W*0.2-16)*(1-slide), base - H*0.2-30*slide, 11+6*slide, 0.1+0.28*slide, t);
+      }
+      if (st === 7) { const k = clamp(age / 1.1); crownShape(ctx, sockX, sockY - 8 - 35*(1-k)*(1-k), 17, 0.2 + 0.8 * k, t); glow(ctx, sockX, sockY - 10, 40 + 60 * k, '235,225,255', 0.35 * k + 0.1 * Math.sin(t * 6) * k); }
+      if (st >= 8) {
+        const up = st===8 ? clamp(age/0.85) : 1;
+        crownShape(ctx,cx,sockY-8+(base+6-H*0.42*0.98-sockY+8)*up-28*Math.sin(up*Math.PI),17-4*up,1,t);
+      }
       if (st === 8 && age > 0.2 && age < 1.6) { const b = 1 - Math.abs(age - 0.8) / 0.8; ctx.fillStyle = `rgba(255,236,190,${0.45 * clamp(b)})`; ctx.fillRect(0, 0, W, H); }
       // Die anderen: Varo (Lampe), Solen (Robe), Kade, Ratsleute; ab der Berührung sinken sie nacheinander auf die Knie
       const crowd = [[-0.27, 0.34, 'varo'], [0.22, 0.36, 'solen'], [-0.16, 0.37, 'kade'], [-0.38, 0.3, 'c'], [0.34, 0.31, 'c'], [0.42, 0.28, 'c']];
       crowd.forEach(([dx, hs, who], i) => {
-        if (st === 4 && who !== 'varo' && who !== 'c') return;
-        if (st === 5 && who === 'kade') return;
-        const kk = st < 8 ? 0 : st === 8 ? clamp((age - 2.0 - i * 0.45) / 0.8) : who === 'kade' && st === 11 ? 0.55 : 1;
+        if (st === 4 && who !== 'varo' && who !== 'kade' && who !== 'c') return;
+        const delay = who==='solen'? 5 : who==='varo'? 4 : 5-i;
+        const kk = st < 8 ? 0 : st === 8 ? clamp((age - 1.35 - delay*0.34)/0.7)
+          : st===10 ? 1-clamp((age-i*0.10)/0.85) : 1;
         const x = cx + dx * W, sway = st < 8 ? Math.sin(t * 1.1 + i) * 0.02 : 0;
-        if (kk <= 0) person(ctx, x, base, H * hs, '#07050c', sway); else kneeler(ctx, x, base, H * hs, '#07050c', kk, dx < 0 ? 1 : -1);
+        if (kk <= 0) patrolFigure(ctx, x, base, H * hs, '#07050c', sway); else kneeler(ctx, x, base, H * hs, '#07050c', kk, dx < 0 ? 1 : -1);
         if (who === 'varo') glow(ctx, x + 14, base - H * hs * (0.6 - 0.2 * kk), 20, '255,220,150', 0.6);
       });
     }
@@ -2741,5 +2759,5 @@
       g.addColorStop(0, 'rgba(120,220,255,0)'); g.addColorStop(1, 'rgba(120,220,255,0.55)'); ctx.fillStyle = g; ctx.fillRect(0, sy - 30, W, 30);
     }
   }
-  ST.EventScenes = { draw, ids: Object.keys(DRAW) };
+  ST.EventScenes = { draw, ids: Object.keys(DRAW), patrol: { space, glow, ship, planet, person:patrolFigure, crownShape, glyph, rnd, orbit:DRAW.prolog, palace:DRAW.crown, vignette } };
 })();

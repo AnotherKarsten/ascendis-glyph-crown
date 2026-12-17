@@ -48,6 +48,8 @@
       progress: { done: [], rankSeen: 0 }, patents: {}, stats: { battlesWon: 0, conquered: 0, battleshipsBuilt: 0 },
     };
 
+    if (state.settings.goal === 'conquest' && opts.supremacy) state.settings.supremacy = true;
+
     // Systeme verteilen (Mindestabstand)
     const used = new Set();
     const margin = 60;
@@ -292,6 +294,15 @@
     message(state, f.id, key || 'msgDig3', { planet: pl.name, reward: r.reward, branch: detail || undefined }, { planetId: pl.id, ruin: true });
   }
   // Empfohlene Arbeitsverteilung: ausgewogen, aber genug Nahrung für die Bevölkerung
+  // Der Regler und seine Vorschau verteilen die übrigen Arbeitskräfte identisch.
+  function setAlloc(alloc, key, v) {
+    v = Math.max(0, Math.min(1, v));
+    const others = Object.keys(alloc).filter(k => k !== key);
+    const rest = others.reduce((s, k) => s + alloc[k], 0);
+    alloc[key] = v;
+    for (const k of others) alloc[k] = rest > 0 ? alloc[k] / rest * (1 - v) : (1 - v) / others.length;
+  }
+
   function defaultAlloc(state, pl) {
     const a = { farm: 0.3, mine: 0.25, industry: 0.3, research: 0.15 };
     for (let i = 0; i < 12; i++) {
@@ -317,6 +328,26 @@
     const def = kind === 'ship' ? D.SHIPS[id] : kind === 'building' ? D.BUILDINGS[id] : kind === 'tech' ? D.TECHS[id] : D.PROJECTS[id];
     if (!def || !def.req) return true;
     return !!(f.inv && f.inv[invKey(kind, id)]);
+  }
+  // Die letzte Stufe kann noch Erfindungen freischalten. labQueue würde beim Prüfen die Reihenfolge ändern.
+  function researchFinished(f) {
+    return D.TECH_BRANCHES.every(b => lvl(f, b) >= D.TECH_MAX) &&
+      inventionList().every(it => !reqMet(f, it.req) || invented(f, it.kind, it.id));
+  }
+  // Versorgung und Spezialisierung erhalten. Ohne bisherige Gewichtung hilft Industrie auf jeder Welt.
+  function afterResearch(a) {
+    const total = a.mine + a.industry;
+    const toMine = total > 0 ? a.research * (a.mine / total) : 0;
+    return { ...a, mine: a.mine + toMine, industry: a.industry + (a.research - toMine), research: 0 };
+  }
+  // Eine Welt kann erst nach dem KI-Zug hinzukommen. Dann vor ihrem ersten Ertrag umstellen.
+  function assignNewWorld(f, pl) {
+    if (!f.isHuman && pl.alloc.research > 0 && researchFinished(f)) pl.alloc = afterResearch(pl.alloc);
+  }
+  function workforcePlan(state, f) {
+    if (!researchFinished(f)) return [];
+    return state.planets.filter(p => p.owner === f.id && p.alloc.research > 0)
+      .map(pl => ({ pl, alloc: afterResearch(pl.alloc) }));
   }
   // Erfindungen im Labor: Fortschritt 0..1, jede Runde ein fester Schritt (sichtbar und planbar).
   // Laborzeit nach Größe: klein 4, mittel 6, groß 9 Runden. Es laufen nur so viele gleichzeitig, wie es Laborplätze gibt,
@@ -514,10 +545,19 @@
     return pl.size * 4 * D.PLANET_TYPES[pl.type].pop * (1 + bonus) + flat;
   }
   // Summe einer Wirkung aller erfundenen Technologien eines Volks
+  // Nur die festen Definitionen gruppieren. Neue Erfindungen wirken sofort.
+  const techEffects = new Map();
+  for (const [id, tech] of Object.entries(D.TECHS)) {
+    for (const [key, bonus] of Object.entries(tech.fx)) {
+      if (!bonus) continue;
+      if (!techEffects.has(key)) techEffects.set(key, []);
+      techEffects.get(key).push(['tech:' + id, bonus]);
+    }
+  }
   function tfx(f, key) {
     if (!f || !f.inv) return 0;
     let v = 0;
-    for (const [id, t] of Object.entries(D.TECHS)) if (t.fx[key] && f.inv['tech:' + id]) v += t.fx[key];
+    for (const [id, bonus] of techEffects.get(key) || []) if (f.inv[id]) v += bonus;
     return v;
   }
   // Schwerpunkte des Reichs: Punkte aus Gebäudestufen (Expansion auch aus Kolonien), Stufe 0..3.
@@ -652,7 +692,7 @@
     const research = w * a.research * 3 * (1 + 0.25 * b('lab') + wonderFx(state, pl.owner, 'research') + (ST.Story ? ST.Story.researchBonus(state, f) : 0) + 0.1 * b('academy') + (done.dyson ? 0.25 : 0) + perk(f, 'research', state)) * rk;
     const credits = pl.pop * war * f.taxRate * 3 * (1 + 0.2 * b('spaceport')) * (1 + wonderFx(state, pl.owner, 'credits') + focusFx(state, f, 'credits'));
     // Schwierigkeit: KI-Völker wirtschaften etwas schwächer oder stärker
-    const dk = f.isHuman ? 1 : ({ easy: 0.85, normal: 1, hard: 1.15, brutal: 1.35 }[state.settings.difficulty] || 1);
+    const dk = f.isHuman ? 1 : ({ easy: 0.6, normal: 1, hard: 1.15, brutal: 1.35 }[state.settings.difficulty] || 1);
     // Quarantäne (Seuchen-Ereignis) oder Bohrarbeiten (Erzader-Ereignis) halbieren die Industrie
     const halt = pl.quarantine > 0 || pl.drill > 0 ? 0.5 : 1;
     return { food, foodNeed: pl.pop, ore, crystal, industry: industry * dk * halt, research: research * dk, credits };
@@ -741,10 +781,12 @@
     return [...ids].map(i => state.systems[i]);
   }
   // Ein Ziel ist erreichbar, wenn es in Reichweite eines eigenen Systems liegt
-  function inRange(state, fid, sys) {
-    const r = fleetRange(state, fid);
-    return ownedSystems(state, fid).some(s => dist(s, sys) <= r);
+  // Nur während einer Zielsuche ohne Änderungen an Reich oder Technik verwenden.
+  function rangeTest(state, fid) {
+    const r = fleetRange(state, fid), origins = ownedSystems(state, fid);
+    return sys => origins.some(s => dist(s, sys) <= r);
   }
+  function inRange(state, fid, sys) { return rangeTest(state, fid)(sys); }
 
   // ---------- Flotten ----------
   function createFleet(state, fid, systemId, ships) {
@@ -775,6 +817,8 @@
     const sys = state.systems[sysId];
     if (!inRange(state, fl.owner, sys)) return { ok: false, reason: 'outOfRange' };
     if (ST.Home && !ST.Home.inSky(state, fl.owner, sysId)) return { ok: false, reason: 'outOfSky' };
+    delete fl.waypoints;
+    delete fl.colonyTarget;
     fl.dest = sysId;
     // Herkunft und Abflugrunde merken: die Entdeckungsszene nennt beides
     if (fl.systemId != null) { fl.fromId = fl.systemId; fl.depT = state.turn; }
@@ -782,18 +826,78 @@
   }
   function etaTurns(state, fl, sys) { return Math.max(1, Math.ceil(dist(fl, sys) / fleetSpeed(state, fl))); }
 
-  function splitFleet(state, fl, ships) {
+  // Normalerweise bleibt die laufende Etappe erhalten. Beim Neuplanen vom jetzigen Ort aus rechnen.
+  function routePreview(state, fl, points, replace = false) {
+    const copy = { ...fl }, legs = [];
+    let arrival = state.turn;
+    function leg(id, eta) {
+      arrival += eta;
+      legs.push({ id, eta, arrival });
+      const sys = state.systems[id];
+      Object.assign(copy, { systemId: id, dest: null, x: sys.x, y: sys.y });
+    }
+    if (!replace && fl.dest != null) leg(fl.dest, etaTurns(state, fl, state.systems[fl.dest]));
+    for (const id of points) {
+      if (!Number.isInteger(id) || !state.systems[id] || id === copy.systemId) return null;
+      const r = setDestination(state, copy, id);
+      if (!r.ok) return null;
+      leg(id, r.eta);
+    }
+    return legs;
+  }
+
+  function setRoute(state, fl, points, replace = false) {
+    if (state.over || !state.fleets.includes(fl) || !Array.isArray(points) ||
+        !routePreview(state, fl, points, replace)?.length) return false;
+    const rest = points.slice();
+    if ((replace || fl.dest == null) && !setDestination(state, fl, rest.shift()).ok) return false;
+    if (rest.length) fl.waypoints = rest;
+    else delete fl.waypoints;
+    return true;
+  }
+
+  // Nach Kämpfen und Besitzwechseln für die neue Planungsrunde bereitstellen.
+  function continueRoutes(state) {
+    for (const fl of state.fleets) {
+      if (fl.dest != null || fl.systemId == null || !fl.waypoints?.length) continue;
+      const [next, ...rest] = fl.waypoints;
+      delete fl.waypoints;
+      if (!Number.isInteger(next) || !state.systems[next] || next === fl.systemId ||
+          !setDestination(state, fl, next).ok) {
+        message(state, fl.owner, 'msgRouteStopped', { fleet: fl.name, sys: state.systems[fl.systemId].name }, { sysId: fl.systemId });
+      } else if (rest.length) fl.waypoints = rest;
+    }
+  }
+
+  function splitFleet(state, fl, ships, lightColony = false) {
     const newFl = createFleet(state, fl.owner, fl.systemId != null ? fl.systemId : fl.fromId, {});
+    if (fl.waypoints) newFl.waypoints = fl.waypoints.slice();
     newFl.x = fl.x; newFl.y = fl.y; newFl.systemId = fl.systemId; newFl.dest = fl.dest; newFl.fromId = fl.fromId; newFl.depT = fl.depT;
     for (const [c, n] of Object.entries(ships)) {
       const k = Math.min(n, fl.ships[c] || 0);
       if (k <= 0) continue;
-      // Voll beladene Kolonieschiffe gehen zuerst mit
-      if (c === 'colony' && loadedOf(fl) > 0) { const lk = Math.min(k, loadedOf(fl)); fl.loaded -= lk; newFl.loaded = lk; }
+      // Die direkte Expansion kann gezielt ein leichtes Schiff abtrennen.
+      if (c === 'colony') {
+        const full = loadedOf(fl);
+        const lk = lightColony ? Math.max(0, k - (fl.ships.colony - full)) : Math.min(k, full);
+        if (lk) { fl.loaded -= lk; newFl.loaded = lk; }
+        if (fl.colonyTarget != null && k === fl.ships.colony) {
+          newFl.colonyTarget = fl.colonyTarget;
+          delete fl.colonyTarget;
+        }
+      }
       // Landungsschiffe ohne Truppen an Bord gehen ebenfalls zuerst mit
       const sk = Math.min(k, spentOf(fl, c)); if (sk > 0) { fl.spent[c] -= sk; newFl.spent = newFl.spent || {}; newFl.spent[c] = sk; }
       fl.ships[c] -= k; if (!fl.ships[c]) delete fl.ships[c];
       newFl.ships[c] = k;
+    }
+    // Ganze Frachteinheiten im Verhältnis der verbleibenden Laderäume verteilen.
+    if (fl.cargo) {
+      const moved = cargoCap(newFl), total = moved + cargoCap(fl);
+      if (moved) {
+        newFl.cargo = Math.min(moved, Math.round(fl.cargo * moved / total));
+        fl.cargo -= newFl.cargo;
+      }
     }
     newFl.xp = fl.xp || 0; newFl.wear = fl.wear || 0; newFl.stance = fl.stance || 'attack';
     removeEmptyFleets(state);
@@ -808,6 +912,7 @@
       const nm = fleetShipCount(main), no = fleetShipCount(o), tot = Math.max(1, nm + no);
       main.xp = ((main.xp || 0) * nm + (o.xp || 0) * no) / tot;
       main.wear = ((main.wear || 0) * nm + (o.wear || 0) * no) / tot;
+      if (o.cargo) { main.cargo = (main.cargo || 0) + o.cargo; o.cargo = 0; }
       if (loadedOf(o) > 0) main.loaded = loadedOf(main) + loadedOf(o);
       for (const c of Object.keys(o.spent || {})) { const k = spentOf(o, c); if (k > 0) { main.spent = main.spent || {}; main.spent[c] = spentOf(main, c) + k; } }
       for (const [c, n] of Object.entries(o.ships)) main.ships[c] = (main.ships[c] || 0) + n;
@@ -876,6 +981,8 @@
       message(state, 0, names.length === 1 ? 'msgChartedOne' : 'msgCharted', { srcK: g.k, srcN: g.n, n: names.length, systems: names.join(', ') }, { sysId: g.ids[0], charted: g.ids });
     }
   }
+  // Gleicher Sichtkreis für die Kartenvorschau und die tatsächliche Entdeckung.
+  const chartRadius = (r, eye) => (eye.scout ? r * 1.3 : r) * (eye.k == null ? 1 : eye.k) * 0.8;
   function updateExploration(state, f, quiet) {
     const known = new Set(f.explored);
     const r = sensorRange(state, f.id);
@@ -888,7 +995,7 @@
     for (const fl of state.fleets) if (fl.owner === f.id) eyes.push({ x: fl.x, y: fl.y, scout: !!fl.ships.scout, k: blind ? 0 : 1, src: 'fleet', n: fl.name, fleetId: fl.id });
     for (const s of state.systems) {
       if (known.has(s.id)) continue;
-      const see = eyes.filter(e => dist(e, s) <= (e.scout ? r * 1.3 : r) * (e.k == null ? 1 : e.k) * 0.8 || (e.x === s.x && e.y === s.y));
+      const see = eyes.filter(e => dist(e, s) <= chartRadius(r, e) || (e.x === s.x && e.y === s.y));
       if (!see.length) continue;
       known.add(s.id);
       const e = see.sort((a, b) => dist(a, s) - dist(b, s))[0];
@@ -1006,7 +1113,17 @@
     return { id: cls, cost, reqOk: reqMet(f, s.req) && invented(f, 'ship', cls) && yardOk && forgeOk && !colonyWait && !popShort && !guardBlock, guardBlock, req: s.req, affordable: canAfford(f, cost), forgeMissing: !forgeOk,
       yardNeed, yardMissing: bl(pl, 'shipyard') > 0 && !yardOk, colonyWait, load: ld ? (load === 'full' ? 'full' : 'light') : null, settlers: crew, popNeed, popShort };
   }
-  function enqueue(state, pl, kind, id, load) {
+  function pauseGovernor(pl, q) {
+    if (pl.governor && pl.owner === 0 && laneOf(pl, q) === 0) pl.governor.paused = true;
+  }
+  function enqueue(state, pl, kind, id, load, automated = false) {
+    if (!enqueueOrder(state, pl, kind, id, load)) return false;
+    const q = pl.queue[pl.queue.length - 1];
+    if (automated) q.automated = true;
+    else pauseGovernor(pl, q);
+    return true;
+  }
+  function enqueueOrder(state, pl, kind, id, load) {
     const f = faction(state, pl.owner);
     if (kind === 'tier') {
       const o = tierOption(state, pl);
@@ -1055,6 +1172,7 @@
   function dequeue(state, pl, idx) {
     const f = faction(state, pl.owner);
     const q = pl.queue[idx]; if (!q) return;
+    pauseGovernor(pl, q);
     // Rohstoffe zurück, Bauleistung verfällt; höhere Stufen desselben Gebäudes ebenfalls entfernen
     const removed = q.kind === 'building' ? pl.queue.filter(x => x.kind === 'building' && x.id === q.id && x.level >= q.level) : [q];
     syncStores(state, f);
@@ -1077,6 +1195,7 @@
   }
   function queueUp(state, pl, idx) {
     if (!canQueueUp(pl, idx)) return false;
+    pauseGovernor(pl, pl.queue[idx]);
     const q = pl.queue, j = prevInLane(pl, idx); [q[j], q[idx]] = [q[idx], q[j]];
     return true;
   }
@@ -1086,6 +1205,7 @@
     const f = faction(state, pl.owner); const q = laneHead(pl, lane);
     if (!q) return false;
     const c = rushCost(q); if (f.credits < c) return false;
+    pauseGovernor(pl, q);
     f.credits -= c; q.progress = q.cost.ind; q.rushed = true;
     return true;
   }
@@ -1093,7 +1213,7 @@
   // ---------- Lager pro Planet ----------
   // Erz und Kristall liegen dort, wo sie gefördert werden. Die Summe aller Lager ist der Reichsvorrat (f.ore, f.crystal).
   // Fehlt einem Planeten Material für einen Auftrag, wird es automatisch von anderen Welten gebracht:
-  // das dauert eine Runde, mit Raumhafen am Zielplanet oder der Erfindung Logistiknetz geht es sofort.
+  // das dauert TRANSIT_TURNS Runden, mit Raumhafen am Zielplanet oder der Erfindung Logistiknetz geht es sofort.
   const RES = ['ore', 'crystal'];
   function takeFrom(list, k, amt) {
     for (const p of list.slice().sort((a, b) => b.store[k] - a.store[k])) { if (amt <= 1e-9) break; const t = Math.min(p.store[k], amt); p.store[k] -= t; amt -= t; }
@@ -1102,6 +1222,16 @@
   function syncStores(state, f) {
     const mine = state.planets.filter(p => p.owner === f.id);
     for (const p of state.planets) if (p.owner == null && p.store) p.store = null;
+    balanceStores(mine, f);
+  }
+  // Die Vorschau nutzt den gleichen Abgleich wie eine Bestellung, ohne Lager anzutasten.
+  function storeSnapshot(state, f) {
+    const mine = state.planets.filter(p => p.owner === f.id)
+      .map(p => ({ id: p.id, store: p.store && { ...p.store } }));
+    balanceStores(mine, f);
+    return new Map(mine.map(p => [p.id, p.store]));
+  }
+  function balanceStores(mine, f) {
     if (!mine.length) return;
     for (const p of mine) if (!p.store) p.store = { ore: 0, crystal: 0 };
     const cap = mine.find(p => p.id === f.home) || mine[0];
@@ -1138,7 +1268,7 @@
     const short = RES.some(k => (cost[k] || 0) > st[k] + 1e-6);
     return !short ? 'local' : instantTransport(state, pl) ? 'instant' : 'delay';
   }
-  // Bezahlt Erz/Kristall zuerst aus dem eigenen Lager, den Rest aus den anderen Welten; liefert true, wenn eine Runde Transport nötig ist
+  // Bezahlt Erz/Kristall zuerst aus dem eigenen Lager, den Rest aus den anderen Welten; liefert true, wenn Transportzeit nötig ist
   function payMaterials(state, f, pl, cost) {
     syncStores(state, f);
     const mine = state.planets.filter(p => p.owner === f.id && p !== pl);
@@ -1153,17 +1283,21 @@
   }
 
   // ---------- Kolonisieren, Invasion, Bombardement ----------
-  function colonize(state, fl, pl) {
+  function colonize(state, fl, pl, lightColony = false) {
     if (!fl.ships.colony || fl.systemId !== pl.systemId || !canColonize(state, fl.owner, pl)) return false;
     // Ladung: voll beladene Schiffe bringen mehr Siedler und einen Startvorrat mit
-    const full = loadedOf(fl) > 0, load = D.COLONY_LOAD[full ? 'full' : 'light'];
+    const full = loadedOf(fl) > 0 && (!lightColony || loadedOf(fl) === fl.ships.colony);
+    const load = D.COLONY_LOAD[full ? 'full' : 'light'];
+    delete fl.colonyTarget;
     if (full) fl.loaded--;
     fl.ships.colony--; if (!fl.ships.colony) delete fl.ships.colony;
     if (fl.loaded > (fl.ships.colony || 0)) fl.loaded = fl.ships.colony || 0;
+    delete pl.governor;
     Object.assign(pl, { owner: fl.owner, pop: load.pop, morale: 75, buildings: {}, queue: [], def: 0, dmg: {}, tier: 1 }); focusDirty(state);
     const fc = faction(state, fl.owner);
     pl.store = { ore: load.ore, crystal: load.crystal }; fc.ore += load.ore; fc.crystal += load.crystal;
     pl.alloc = { farm: 0.4, mine: 0.25, industry: 0.25, research: 0.1 };
+    assignNewWorld(fc, pl);
     removeEmptyFleets(state);
     const f = faction(state, fl.owner); f.lastColony = pl.id;
     message(state, fl.owner, full ? 'msgColonizedFull' : 'msgColonized', { planet: pl.name, n: load.pop, ore: load.ore, crystal: load.crystal }, { planetId: pl.id });
@@ -1249,7 +1383,11 @@
   }
   function conquer(state, pl, fid, g) {
     const prevOwner = pl.owner;
+    delete pl.governor;
     focusDirty(state); pl.owner = fid; pl.pop = Math.max(0.5, pl.pop * 0.85); pl.morale = 25; pl.queue = []; pl.def = 0; pl.missiles = 0; pl.hurt = 0;
+    assignNewWorld(faction(state, fid), pl);
+    // Der Besitzer kann erst nach diesem Wirtschaftslauf handeln.
+    pl.conqueredTurn = state.turn;
     // Überlebende Truppen bleiben und zählen als Einwohner
     const settle = Math.max(0, g.troops) / troopMult(state, fid) * D.GROUND.popPerTroop;
     pl.pop += settle;
@@ -1348,6 +1486,7 @@
     fl.ships.citadel--; if (!fl.ships.citadel) delete fl.ships.citadel;
     const pl = addPlanet(state, sys, 'asteroid', 3);
     Object.assign(pl, { owner: fl.owner, pop: 2, morale: 80, artificial: true, rich: 0, missiles: 12, name: sys.name + ' Ω' });
+    assignNewWorld(faction(state, fl.owner), pl);
     pl.buildings = { shipyard: 1, battery: 3, shield: 2 }; focusDirty(state);
     pl.def = maxDef(state, pl);
     removeEmptyFleets(state);
@@ -1442,6 +1581,7 @@
     const hasColony = state.fleets.some(fl => fl.owner === fid && fl.ships.colony);
     if (!hasPlanet && !hasColony) {
       f.alive = false;
+      delete f.deliveries;
       state.fleets = state.fleets.filter(fl => fl.owner !== fid);
       for (const o of state.factions) if (o.id !== fid) message(state, o.id, 'msgEliminated', { name: f.name }, { other: fid });
     }
@@ -1454,6 +1594,11 @@
   }
   function setRelation(state, a, b, rel) {
     state.diplo[a][b] = rel; state.diplo[b][a] = rel;
+    // Ein Vertrag ersetzt noch offene Gegenangebote zum selben Verhältnis.
+    state.proposals=state.proposals.filter(p=>!(['ceasefire','peace','alliance'].includes(p.type) &&
+      ((p.from===a && p.to===b) || (p.from===b && p.to===a))));
+    if (rel!=='ceasefire' && state.ceasefire) delete state.ceasefire[key(a,b)];
+    if (rel==='war' || rel==='ceasefire') ST.Embassy?.breakTreaty(state,a,b);
     if (rel === 'ceasefire') { state.ceasefire = state.ceasefire || {}; state.ceasefire[key(a, b)] = state.turn + 10; }
   }
   const key = (a, b) => Math.min(a, b) + '-' + Math.max(a, b);
@@ -1623,7 +1768,8 @@
   }
   // Bedrohung: Eroberungen und andere Taten eines Volks in den letzten Runden, gewichtet nach Nähe zum Betrachter
   function threatOf(state, oid, actor) {
-    let t = 0;
+    // Eine laufende Serie vereint bereits kämpfende Gegner über die normalen Paktregeln.
+    let t = state.supremacy && state.supremacy.leader === actor && hostile(state, oid, actor) ? ECHO.pactNeed : 0;
     for (const x of state.deeds || []) {
       if (x.a !== actor || state.turn - x.t > ECHO.threatTurns) continue;
       const w = ECHO.threat[x.k] || 0; if (!w) continue;
@@ -1810,6 +1956,7 @@
   }
 
   // ---------- Rundenwirtschaft (nachdem alle gezogen haben) ----------
+  const HYPNOSIS_MORALE = 35;
   function processEconomy(state) {
     for (const f of state.factions) {
       if (!f.alive) continue;
@@ -1818,6 +1965,7 @@
       syncStores(state, f);
       f.ore += totals.ore; f.crystal += totals.crystal;
       for (const pl of state.planets) if (pl.owner === f.id) { const yy = planetYield(state, pl); pl.store.ore += yy.ore; pl.store.crystal += yy.crystal; }
+      if (f.deliveries?.length) ST.Supply.receive(state, f);
       overflowStores(state, f);
       if (f.credits < 0) {
         for (const pl of state.planets) if (pl.owner === f.id) pl.morale = Math.max(0, pl.morale - 5);
@@ -1947,11 +2095,13 @@
       if (!f.alive || !hasTech(f, 'hypnosis')) continue;
       const own = ownedSystems(state, f.id), sr = sensorRange(state, f.id);
       for (const pl of state.planets) {
-        if (pl.owner == null || pl.owner === f.id || pl.home || pl.morale >= 35 || state.diplo[f.id][pl.owner] !== 'war') continue;
+        if (pl.owner == null || pl.owner === f.id || pl.home || pl.conqueredTurn === state.turn || pl.morale >= HYPNOSIS_MORALE || state.diplo[f.id][pl.owner] !== 'war') continue;
         const sys = state.systems[pl.systemId];
         if (!own.some(o => dist(o, sys) <= sr) || rand(state) >= 0.08) continue;
         const prev = pl.owner;
+        delete pl.governor;
         pl.owner = f.id; pl.queue = []; pl.morale = 50; pl.missiles = 0; focusDirty(state);
+        assignNewWorld(f, pl);
         message(state, f.id, 'msgDefected', { planet: pl.name });
         message(state, prev, 'msgPlanetDefected', { planet: pl.name, by: f.name }, { planetId: pl.id, other: f.id });
         adjustAttitude(state, prev, f.id, -20);
@@ -1988,12 +2138,43 @@
     return Math.round(s);
   }
 
+  // Unbesiedelte Planeten und neu verankerte Kunstwelten zählen wie im Standardmodus mit.
+  const SUPREMACY = { percent: 80, turns: 10 };
+  function supremacyTarget(state) {
+    return Math.ceil(state.planets.length * SUPREMACY.percent / 100);
+  }
+  function checkSupremacy(state, alive) {
+    // checkVictory läuft nach dem Rundenwechsel. Erneutes Prüfen (etwa nach Laden) zählt nicht doppelt.
+    const prev = state.supremacy;
+    if (state.turn <= 1 || prev && prev.turn === state.turn) return state.over;
+    const target = supremacyTarget(state);
+    const counts = state.factions.map(() => 0);
+    for (const pl of state.planets) if (pl.owner != null) counts[pl.owner]++;
+    const leader = alive.find(f => counts[f.id] >= target);
+    const same = leader && prev && prev.leader === leader.id;
+    function announce(key, who) {
+      for (const f of alive) message(state, f.id, key, { who: who.name, pct: SUPREMACY.percent });
+    }
+    if (prev && !same) announce('msgSupremacyLost', faction(state, prev.leader));
+    if (!leader) {
+      if (prev) delete state.supremacy;
+      return null;
+    }
+    const held = same ? prev.held + 1 : 1;
+    state.supremacy = { leader: leader.id, held, turn: state.turn };
+    if (!same) announce('msgSupremacyStart', leader);
+    if (held >= SUPREMACY.turns) {
+      state.over = { result: leader.id === 0 ? 'victory' : 'defeat', reason: 'supremacy', winner: leader.id };
+    }
+    return state.over;
+  }
   function checkVictory(state) {
     const human = state.factions[0];
     const alive = state.factions.filter(f => f.alive);
     if (!human.alive) return (state.over = { result: 'defeat' });
     if (alive.length === 1) return (state.over = { result: 'victory', reason: 'conquest' });
     const goal = state.settings.goal || 'standard';
+    if (goal === 'conquest' && state.settings.supremacy) return checkSupremacy(state, alive);
     const owned = state.planets.filter(p => p.owner === 0).length;
     if (goal === 'standard' && owned >= state.planets.length * 0.6) return (state.over = { result: 'victory', reason: 'dominance' });
     if (goal !== 'conquest' && state.turn > state.settings.turnLimit) {
@@ -2041,12 +2222,12 @@
     migrate, focusOf, focusFx, focusDirty, checkFocus, inventionList, invented, discoveryChance, inventionInfo, inventionRate, labList, setInventionFocus, labQueue, labSlots, labSlotParts, LAB_PER_SLOT, RANK_SLOT, LAB_FOCUS_COST, focusActive, invToFront, invTier, invTurns, INV_TURNS,
     patentHolder, patentMult, PATENT_CUT, PATENT_PTS, PATENT_MEDALS, MEDAL_PTS, patentKeys, patentMedal, patentScore, licenseFee, rivalsOn, invDef, invKey, hasForge, isNeutron, maxMissiles, projectOption, fleetTroops, plaguePossible, plague,
     anchorPossible, anchor, cargoCap, loadMissiles, unloadMissiles, traitOf, isFeud,
-    rand, randInt, pick, dist, newGame, faction, lvl, bl, wonderFx, wonderOption, digOption, ruinArtifact, yardGuarded, techReq, canResearch, redirectResearch, defaultAlloc, maxPop, LORE_CHAPTERS, techMult, maxDef, planetShield, planetAtk, planetTroops,
-    knownStrength, foodSupply, syncStores, transportInfo, storeCap, canColonize, planetVisible, tfx, perk, hasTech, invadeStrength, visiblePlanets, planetYield, factionTotals, tradeIncome, fleetPower, fleetSpeed, fleetRange, fleetStars, nextStarXp, fleetWear, failRisk, maintenanceAt, VET_XP, sensorRange, fleetShipCount,
-    fleetArmed, ownedSystems, inRange, createFleet, addShipsToSystem, removeEmptyFleets, setDestination, etaTurns,
-    splitFleet, mergeFleets, moveFleets, updateExploration, isVisible, isExplored, canAfford, reqMet, buildingOption,
+    rand, randInt, pick, dist, newGame, faction, lvl, bl, wonderFx, wonderOption, digOption, ruinArtifact, yardGuarded, techReq, canResearch, redirectResearch, defaultAlloc, setAlloc, researchFinished, workforcePlan, maxPop, LORE_CHAPTERS, techMult, maxDef, planetShield, planetAtk, planetTroops,
+    knownStrength, foodSupply, syncStores, storeSnapshot, instantTransport, transportInfo, storeCap, canColonize, planetVisible, tfx, perk, hasTech, invadeStrength, visiblePlanets, planetYield, factionTotals, tradeIncome, fleetPower, fleetSpeed, fleetRange, fleetStars, nextStarXp, fleetWear, failRisk, maintenanceAt, VET_XP, sensorRange, chartRadius, fleetShipCount,
+    fleetArmed, ownedSystems, inRange, rangeTest, createFleet, addShipsToSystem, removeEmptyFleets, setDestination, etaTurns,
+    splitFleet, mergeFleets, moveFleets, routePreview, setRoute, continueRoutes, updateExploration, isVisible, isExplored, canAfford, reqMet, buildingOption,
     shipOption, tier, queuedTier, tierOption, tierPop, loadedOf, enqueue, dequeue, canQueueUp, queueUp, rush, rushCost, twoLanes, laneOf, lanes, laneHead, colonize, hostile, enemyArmedInSystem, besieged, invasionNeeds, invasionPossible, bombardPossible,
     invade, groundTick, groundChance, groundDefense, groundSupplied, troopPop, spentOf, bombard, damageBuildings, damaged, repairCost, repair, DAMAGE_TURNS, ebl, checkElimination, adjustAttitude, setRelation, deed, declareWar, calm, calmCostOf, echoOpen, threatOf, pactAgainst, pactOf, pactVs, callDecide, aidPrice, proximity, diploTick, proposalValid, ECHO, strength, aiConsider, aiDecide, propose, answerProposal, message,
-    processEconomy, recordHistory, score, checkVictory, queuedLevel,
+    processEconomy, recordHistory, score, checkVictory, HYPNOSIS_MORALE, SUPREMACY, supremacyTarget, queuedLevel,
   };
 })();

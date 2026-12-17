@@ -12,6 +12,7 @@
   const income = s => { const t = G.factionTotals(s, 0); return { credits: Math.max(10, t.credits - t.upkeep), ore: Math.max(4, t.ore), crystal: Math.max(1, t.crystal), research: Math.max(5, t.research) }; };
   const levelCost = s => { const f = f0(s); return f.research.current ? D.techCost(G.lvl(f, f.research.current)) : 0; };
   const research = (s, share) => Math.round(levelCost(s) * share);
+  const publicationCredits = v => Math.round(v.rp * 0.6);
   const addResearch = (s, n) => { const f = f0(s); if (!f.research.current || !n) return false; f.research.progress += n; return true; };
   const plagueResist = (s, pl) => { const f = f0(s); return Math.min(0.6, 0.07 * G.lvl(f, 'bio')) + (G.ebl(pl, 'shield') ? 0.25 : 0) + G.tfx(f, 'plagueRes') * 0.5; };
   const QUARANTINE_TURNS = 3, SETTLE_TURNS = 3;
@@ -119,10 +120,12 @@
       opts: {
         push: { can: (s, v) => f0(s).crystal >= v.crystal, fx: v => [['-', 'crystal', v.crystal], ['+', 'labProg', v.boost, v.item]],
           apply: (s, pl, v) => { f0(s).crystal -= v.crystal; return { n: addProg(s, v.inv, v.boost / 100) }; } },
-        publish: { fx: v => [['+', 'research', v.rp], ...(v.rival != null ? [['-', 'rivalProg', v.rboost, v.rname]] : [['=', 'noRival']])],
-          apply: (s, pl, v) => { addResearch(s, v.rp) || (f0(s).credits += Math.round(v.rp * 0.6));
+        publish: { fx: (v, s) => [f0(s).research.current ? ['+', 'research', v.rp] : ['+', 'credits', publicationCredits(v)], ...(v.rival != null ? [['-', 'rivalProg', v.rboost, v.rname]] : [['=', 'noRival']])],
+          apply: (s, pl, v) => {
+            const credited = !addResearch(s, v.rp);
+            if (credited) f0(s).credits += publicationCredits(v);
             const o = v.rival != null && s.factions[v.rival]; if (o && o.alive) { o.invProg = o.invProg || {}; if (!(o.inv && o.inv[v.inv])) o.invProg[v.inv] = Math.min(0.95, (o.invProg[v.inv] || 0) + v.rboost / 100); else o.research.progress += v.rp; }
-            return { n: v.rp }; } },
+            return credited ? { n: publicationCredits(v), messageKey: 'evr_eureka_publish_credits' } : { n: v.rp }; } },
       },
     },
     // Laborunfall: räumen (Fortschritt geht verloren) oder teuer eindämmen
@@ -273,9 +276,9 @@
     const tw = twist(state, ev, opt, pl, v, res);
     // Tatsächliche Folgen für das Ergebnisbild (Chancen und Risiken sind jetzt entschieden)
     const fx = o.out ? o.out(v, res) : o.fx(v, state).filter(e => e[0] !== '?' && e[0] !== '!');
-    const key = 'evr_' + ev.id + '_' + opt + (res.variant ? '_' + res.variant : '');
+    const key = res.messageKey || 'evr_' + ev.id + '_' + opt + (res.variant ? '_' + res.variant : '');
     const variant = res.variant, show = res.show;
-    delete res.variant; delete res.show;
+    delete res.variant; delete res.show; delete res.messageKey;
     const params = Object.assign({ planet: pl.name }, v, res);
     G.message(state, 0, key, params, { planetId: pl.id, event: true });
     if (tw) G.message(state, 0, tw.key, { planet: pl.name, other: (tw.fx.find(e => e[1] === 'popAt') || [])[3] || '' }, { planetId: pl.id, event: true });

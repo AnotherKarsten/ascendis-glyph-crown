@@ -6,6 +6,8 @@
 
   // ---------- Titelbildschirm ----------
   function showTitle() {
+    UI.resetMapVisit();
+    cancelDest();
     M.state = null; UI.state = null;
     document.body.classList.remove('in-game');
     const tut = document.getElementById('tutorial'); if (tut) tut.remove();
@@ -86,6 +88,7 @@
               <h3 ${UI.tip(T('tipGoal'))}>${I('goal')} ${T('gameGoal')}</h3>
               <div class="goal-row">
                 ${tiles('ng-goal', pref('goal2', 'conquest'), ['conquest', 'standard', 'score'].map(k => ({ v: k, html: `${I(GOAL_ICON[k])}<b>${T('goal_' + k)}</b>` })), 'three compact')}
+                <label class="switch" id="ng-supremacy-l"><input type="checkbox" id="ng-supremacy" ${pref('supremacy', false) ? 'checked' : ''}><i></i>${T('supremacy')}</label>
                 <div class="limit" id="ng-limit-l"><small>${T('turnLimit')}</small>${tiles('ng-limit', pref('turnLimit3', 350), [150, 250, 350, 500].map(n => ({ v: n, html: `<b>${n}</b>` })), 'segs')}</div>
               </div>
               <p class="sub" id="ng-goal-desc"></p>
@@ -109,7 +112,12 @@
     const desc = {
       'ng-strat': v => { $('#ng-strat-desc').innerHTML = v ? `<b class="pos">${T('perk_' + v)}.</b> <b class="neg">${T('weak_' + v)}.</b> ${T('stratDesc_' + v)}` : T('stratDesc_none'); },
       'ng-diff': v => { $('#ng-diff-desc').textContent = T('diffDesc_' + v); },
-      'ng-goal': v => { $('#ng-goal-desc').textContent = T('goalDesc_' + v); $('#ng-limit-l').classList.toggle('off', v === 'conquest'); },
+      'ng-goal': v => {
+        const unlimited = v === 'conquest';
+        $('#ng-limit-l').style.display = unlimited ? 'none' : '';
+        $('#ng-supremacy-l').style.display = unlimited ? '' : 'none';
+        $('#ng-goal-desc').textContent = T(unlimited && $('#ng-supremacy').checked ? 'supremacyRules' : 'goalDesc_' + v);
+      },
       'ng-traits': () => {},
       'ng-size': () => {}, 'ng-limit': () => {},
     };
@@ -123,7 +131,7 @@
         `<span>${I('diplomacy')}${T('tmSumRivals', { n: v('ng-ai') })}</span>`,
         `<span>${I('shield')}${T(v('ng-diff'))}</span>`,
         `<span>${I(STRAT_ICON[strat])}${strat ? T('tr_' + strat) : T('tmBalanced')}</span>`,
-        `<span>${I(GOAL_ICON[goal])}${T('goal_' + goal)}${goal === 'conquest' ? '' : ' · ' + T('tmSumTurns', { n: v('ng-limit') })}</span>`,
+        `<span>${I(GOAL_ICON[goal])}${T(goal === 'conquest' && $('#ng-supremacy').checked ? 'supremacy' : 'goal_' + goal)}${goal === 'conquest' ? '' : ' · ' + T('tmSumTurns', { n: v('ng-limit') })}</span>`,
       ];
       $('#ng-sum').innerHTML = chips.join('');
     };
@@ -135,6 +143,7 @@
       });
       desc[id]($('#' + id).value);
     });
+    $('#ng-supremacy').onchange = () => { desc['ng-goal']($('#ng-goal').value); sum(); };
     $('#ng-name').addEventListener('input', sum);
     const setAi = n => {
       $('#ng-ai').value = n;
@@ -200,9 +209,12 @@
   }
 
   function startGame(state) {
+    UI.resetMapVisit();
+    cancelDest();
     G.migrate(state);
     if (state.momentSeq == null) state.momentSeq = state.msgSeq || 0;
     M.state = state; UI.state = state;
+    ST.StrategyMap.mount(true);
     Rn.R.focus = null; Rn.R.focusBack = null; const svc = document.getElementById('sv-chip'); if (svc) svc.remove();
     if (ST.Tutorial) ST.Tutorial.reset();
     document.body.classList.add('in-game');
@@ -229,34 +241,54 @@
     const name = $('#ng-name').value.trim() || T('defaultPlayerName');
     ST.Save.setPref('playerName', name); ST.Save.setPref('strategy', $('#ng-strat').value); ST.Save.setPref('playerColor', color);
     for (const [k, id] of [['mapSize', 'ng-size'], ['aiCount', 'ng-ai'], ['difficulty', 'ng-diff'], ['goal2', 'ng-goal'], ['turnLimit3', 'ng-limit']]) ST.Save.setPref(k, $('#' + id).value);
+    ST.Save.setPref('supremacy', $('#ng-supremacy').checked);
     ST.Save.setPref('hidden', $('#ng-hidden').checked);
     ST.Save.setPref('traitsMode', $('#ng-traits').value);
     const state = G.newGame({
       size: $('#ng-size').value, aiCount: +$('#ng-ai').value, difficulty: $('#ng-diff').value,
-      turnLimit: +$('#ng-limit').value, playerName: name, playerColor: color, strategy: $('#ng-strat').value || null, goal: $('#ng-goal').value, hidden: $('#ng-hidden').checked, randomTraits: $('#ng-traits').value === 'random',
+      turnLimit: +$('#ng-limit').value, playerName: name, playerColor: color, strategy: $('#ng-strat').value || null, goal: $('#ng-goal').value, supremacy: $('#ng-supremacy').checked, hidden: $('#ng-hidden').checked, randomTraits: $('#ng-traits').value === 'random',
     });
     const tut = $('#ng-tutorial').checked, pro = !!($('#ng-prolog') && $('#ng-prolog').checked);
     ST.Save.setPref('withTutorial', tut); ST.Save.setPref('withProlog', pro);
-    if (tut) state.tutorial = { active: true, step: 0 };
+    state.tutorial = tut ? { active:true, step:0 } : {active:false,tipsOff:true,seen:{},q:[]};
     // Prolog: Nachtpatrouille im eigenen System, danach die Krönung (erzählt, wer der Spieler ist)
     if (pro && ST.Prolog) state.prolog = { done: false };
-    ST.Save.autosave(state);
     M.launching = true;
     await ST.TitleScene.dive();
     M.launching = false;
     startGame(state);
+    UI.autosave(state);
     if (M.prologRun) { await M.prologRun; M.prologRun = null; }
     if (ST.HomeUI) await ST.HomeUI.showIntro();
     if (tut) ST.Tutorial.start(state);
   }
 
   // ---------- Zug beenden ----------
+  // Nur die offene Zielwahl verwerfen, niemals einen bereits erteilten Befehl.
+  function confirmUnsent() {
+    if ($('#turn-choice')) return;
+    const box = document.createElement('div');
+    box.id = 'turn-choice';
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-labelledby', 'turn-question');
+    box.innerHTML = `<p id="turn-question">${T(Rn.R.routeDraft ? 'turnRouteHint' : 'turnTargetHint')}</p>
+      <button type="button" class="btn primary" id="turn-keep">${T('turnKeep')}</button>
+      <button type="button" class="btn" id="turn-discard">${T('turnDiscard')}</button>`;
+    $('#end-turn-box').appendChild(box);
+    $('#turn-keep').onclick = () => { box.remove(); $('#btn-end-turn').focus(); };
+    $('#turn-discard').onclick = () => { cancelDest(); endTurn(); };
+    $('#turn-keep').focus({ preventScroll:true });
+  }
   async function endTurn() {
     if (M.turnRunning || !M.state || M.state.over) return;
+    if (Rn.R.destMode) { confirmUnsent(); return; }
+    if (UI.returnToMessage()) return;
+    UI.seqHold = false;
     // Noch wartende Meldungen der letzten Runde zuerst zeigen
     if (UI.seqRelease()) return;
     if (UI.urgentGate && (await UI.urgentGate()) !== 'go') return;
     M.turnRunning = true;
+    UI.updateTurnButton();
     document.body.classList.add('turn-running');
     const s = M.state;
     const overlay = $('#turn-overlay');
@@ -292,11 +324,21 @@
     } catch (e) {
       console.error(e);
       UI.notes = null; UI.toast('Fehler: ' + e.message, 'bad');
+      // Ein abgebrochener Zug darf den letzten vollständigen Spielstand nicht ersetzen.
+      overlay.classList.remove('show');
+      M.turnRunning = false;
+      UI.updateTurnButton();
+      document.body.classList.remove('turn-running');
+      return;
     }
     overlay.classList.remove('show');
     ST.Audio.setMood(situationMood(s));
-    ST.Save.autosave(s);
+    // Bereits gemeldete Anflüge auch im automatischen Spielstand merken.
+    if (!s.over) (UI.notes ||= []).unshift(...ST.Defense.alerts(s).map(r=>ST.Defense.note(s,r)));
+    UI.autosave(s);
+    M.presenting = true;
     M.turnRunning = false;
+    UI.updateTurnButton();
     document.body.classList.remove('turn-running');
     if (UI.view && UI.view.type === 'fleet' && !s.fleets.find(f => f.id === UI.view.id)) UI.view = null;
     if (UI.view && UI.view.type === 'planet' && s.planets[UI.view.id].owner !== 0 && !G.isExplored(s, 0, s.planets[UI.view.id].systemId)) UI.view = null;
@@ -306,11 +348,18 @@
     const modals0 = UI.modalCount || 0;
     // Ab hier sammeln sich die kurzen Meldungen für den Lagebericht am Ende der Folge
     UI.notes = UI.notes || []; UI.momentShown = new Set();
-    try { await afterTurn(s, myMsgs, modals0); } finally { UI.notes = null; }
+    try { await afterTurn(s, myMsgs, modals0); }
+    finally {
+      UI.notes = null;
+      M.presenting = false;
+      if (M.state===s) ST.Tutorial?.update();
+    }
   }
   async function afterTurn(s, myMsgs, modals0) {
     turnSounds(myMsgs);
     UI.showNews(s, myMsgs);
+    for (const m of myMsgs) if (m.key==='msgSurveyDone' || m.key==='msgSurveyLost')
+      UI.toast(UI.messageText(s,m),m.key==='msgSurveyDone'?'good':'warn','sensors');
     for (const m of myMsgs) if ((m.key === 'msgBuilt' || m.key === 'msgShipBuilt') && m.planetId != null) {
       (ST.PlanetView.pending[m.planetId] = ST.PlanetView.pending[m.planetId] || []).push(m.key === 'msgBuilt' ? { kind: 'building', b: m.params.building } : { kind: 'ship', b: m.params.ship });
     }
@@ -386,9 +435,16 @@
     await showArrivals(s);
     // Lagebericht: alle gesammelten Meldungen der Runde an einem Ort
     const notes = UI.notes || []; UI.notes = null;
+    notes.unshift(...UI.finalPhaseNotes(s, myMsgs));
     // Sternenkurier: die Zeitung erscheint bei großen Ereignissen oder alle paar Runden (nicht direkt nach der Nachrichtensendung)
     if (ST.Paper) { ST.Paper.collect(s, myMsgs, M.turnAll); if (ST.Paper.due(s, tvShown)) await ST.Paper.show(s, UI.reportPlan(s, notes, myMsgs).show); }
     await UI.turnReport(s, notes, myMsgs);
+    if (s===M.state && !s.over) for (const m of myMsgs) {
+      if (m.key!=='msgTaskDone' || m.params.by===0 || m.params.late) continue;
+      UI.toast(T('taskOutpaced',{task:T('tsk_'+m.params.task)}),'','ruin',UI.replayAct(() => {
+        UI.openBook('story'); ST.Tutorial.flash('.task-archive');
+      },'ruin'));
+    }
     const props = s.proposals.filter(p => p.to === 0);
     if (props.length || UI.wantDiplo) { await UI.seqGate(); UI.wantDiplo = false; UI.openDiplomacy('peoples'); }
     // Das Logbuch öffnet sich nur, wenn so eingestellt; sonst zeigt der Knopf oben die Zahl (der Lagebericht hat einen Knopf dorthin)
@@ -491,12 +547,6 @@
     for (const m of msgs) if (m.key === 'msgWarDeclared' && m.other != null && s.diplo[0][m.other] === 'war' && m.why !== 'pact') add('w' + m.other, { kind: 'war', other: m.other, why: m.why, ref: m.ref });
     // Pakt gegen uns: ein Bild mit allen Mitgliedern
     for (const m of msgs) if (m.key === 'msgPactVs' && (s.pacts || []).some(k => k.id === m.pact)) add('p' + m.pact, { kind: 'pact', pact: m.pact });
-    // Alarm: nur einmal je feindlicher Flotte, die stärkste zuerst
-    s.alarmed = s.alarmed || [];
-    const threats = msgs.filter(m => m.key === 'msgIntelThreat' && m.fleetId != null && !s.alarmed.includes(m.fleetId) && s.fleets.some(f => f.id === m.fleetId)).sort((a, b) => (b.power || 0) - (a.power || 0));
-    for (const m of threats) s.alarmed.push(m.fleetId);
-    if (s.alarmed.length > 40) s.alarmed.splice(0, s.alarmed.length - 40);
-    if (threats.length) add('threat', { kind: 'threat', other: threats[0].other, sysId: threats[0].sysId, fleetId: threats[0].fleetId, eta: threats[0].eta, power: threats[0].power, more: threats.length - 1 });
     const lost = msgs.filter(m => (m.key === 'msgPlanetLost' || m.key === 'msgPlanetDefected') && m.planetId != null && s.planets[m.planetId].owner !== 0);
     if (lost.length) add('lost', { kind: 'lost', planetId: lost[0].planetId, other: s.planets[lost[0].planetId].owner, defected: lost[0].key === 'msgPlanetDefected', more: [...new Set(lost.slice(1).map(m => m.planetId))].filter(id => id !== lost[0].planetId) });
     for (const m of msgs) if (m.key === 'msgBombarded' && m.planetId != null && s.planets[m.planetId].owner === 0) add('b' + m.planetId, { kind: 'bombarded', planetId: m.planetId, other: m.other, lost: m.lost, hit: m.hit, dmg: m.dmg });
@@ -573,10 +623,16 @@
     ST.i18n.lang = v; ST.Save.setPref('lang', v);
     document.documentElement.lang = v;
     applyStaticTexts();
-    if (s) { UI.refresh(); paintShipIcons(document); UI.openMenu(); } else showTitle();
+    if (s) { ST.StrategyMap.mount(false); UI.refresh(); paintShipIcons(document); UI.openMenu(); } else showTitle();
   }
 
   // ---------- Aktionen (Klicks auf data-action) ----------
+  function colonyFounded(s, id) {
+    ST.Audio.jingle('colony') || ST.Audio.sfx('colonize'); UI.view = { type: 'planet', id };
+    const sy = s.systems[s.planets[id].systemId]; for (let i = 0; i < 3; i++) Rn.R.effects.push({ x: sy.x, y: sy.y, t: -i * 0.35, life: 2.4, col: '95,211,138', big: true });
+    UI.refresh(); paintShipIcons($('#side'));
+    UI.showColony(id).then(() => processEvents(true));
+  }
   function handleAction(el, ev) {
     const a = el.dataset.action, s = M.state;
     const id = el.dataset.id != null ? +el.dataset.id : null;
@@ -596,9 +652,26 @@
         return;
       }
       case 'msg-older': UI.toggleToastHist(false); UI.openMessages(); return;
+      case 'req-go': ST.Requirements.go(s, el); return;
+      case 'map-order': ST.StrategyMap.openOrder(s,id,el.dataset.mode); return;
+      case 'sit-open': ST.Situation.open(s); return;
+      case 'sit-go': ST.Situation.go(s, el.dataset.kind, id); return;
+      case 'df-open': {
+        if (M.turnRunning) return;
+        UI.toggleToastHist(false);
+        if (el.closest('#modal-root')) UI.peekModal();
+        if (Rn.R.destMode) cancelDest();
+        ST.Defense.open(s,id); return;
+      }
       case 'msg-open': {
         // Die Meldungen bleiben offen: Details legen sich darüber, danach geht es zurück
         const m = s.messages.find(x => x.seq === id); if (!m) return;
+        if (m.key==='msgIntelThreat' && m.sysId!=null) {
+          UI.toggleToastHist(false);
+          if (el.closest('#modal-root')) UI.peekModal();
+          if (Rn.R.destMode) cancelDest();
+          ST.Defense.open(s,m.sysId); return;
+        }
         const inList = !!el.closest('#modal-root');
         el.classList.add('seen');
         const f = UI.msgDetail(s, m);
@@ -609,7 +682,8 @@
         }
         const b = document.createElement('button');
         if (m.planetId != null) { b.dataset.action = 'select-planet'; b.dataset.id = m.planetId; } else if (m.sysId != null) { b.dataset.action = 'goto-sys'; b.dataset.id = m.sysId; } else return;
-        if (inList) UI.peekModal(); else UI.closeModal();
+        if (inList) UI.peekModal();
+        else if (!$('#modal-root.peek')) UI.closeModal();
         handleAction(b); return;
       }
       case 'toast-close': UI.dismissToast(el.closest('.toast')); return;
@@ -629,8 +703,17 @@
       case 'reg-filter': UI.regFilter = el.dataset.f; { const c = UI.regCtx || {}; UI.openShipRegister(c.cur, c.plId); } return;
       case 'reg-sort': { const k = el.dataset.k || null, o = UI.regSort || {}; UI.regSort = !k ? null : { k, dir: o.k === k ? -o.dir : (['name', 'yard', 'upkeep', 'ind'].includes(k) ? 1 : -1) }; const c = UI.regCtx || {}; UI.openShipRegister(c.cur, c.plId); } return;
       case 'guide-open': ST.HomeUI.openMenu(el.dataset.id, el); return;
-      case 'guide-build': UI.closeModal(); { const pl = s.planets[id]; const sy = s.systems[pl.systemId]; Rn.centerOn(sy.x, sy.y); Rn.R.sel = { type: 'system', id: sy.id }; UI.view = { type: 'planet', id }; UI.planetTab = 'build'; UI.refresh(); } return;
-      case 'goto-planet': UI.closeModal(); { const pl = s.planets[id]; const sy = s.systems[pl.systemId]; Rn.centerOn(sy.x, sy.y); Rn.R.sel = { type: 'system', id: sy.id }; UI.view = { type: 'planet', id }; UI.planetTab = 'overview'; UI.refresh(); } return;
+      case 'guide-build': {
+        const pl=s.planets[id], b=el.dataset.b;
+        if (!pl || pl.owner!==0) return;
+        UI.peekModal();
+        const sy=s.systems[pl.systemId];
+        Rn.centerOn(sy.x,sy.y); Rn.R.sel={type:'system',id:sy.id};
+        UI.view={type:'planet',id,guideBuilding:b}; UI.planetTab='build'; UI.refresh();
+        if (b && D.BUILDINGS[b]) ST.Tutorial.flash('#side .b-row:has(.b-name[data-b="'+b+'"])');
+        return;
+      }
+      case 'goto-planet': UI.peekModal(); { const pl = s.planets[id]; const sy = s.systems[pl.systemId]; Rn.centerOn(sy.x, sy.y); Rn.R.sel = { type: 'system', id: sy.id }; UI.view = { type: 'planet', id }; UI.planetTab = 'overview'; UI.refresh(); } return;
       case 'peek-back': UI.unpeekModal(); ST.Audio.sfx('click'); return;
       case 'unlock-go': {
         const pl = s.planets[id]; UI.peekModal();
@@ -648,7 +731,7 @@
         if (el.dataset.tab) UI.planetTab = el.dataset.tab;
         UI.renderSide(); paintShipIcons($('#side')); if (el.dataset.tab) $('#side').scrollTop = 0; return;
       }
-      case 'select-system': UI.view = { type: 'system', id }; Rn.R.sel = { type: 'system', id }; UI.renderSide(); paintShipIcons($('#side')); return;
+      case 'select-system': UI.peekModal(); UI.view = { type: 'system', id }; Rn.R.sel = { type: 'system', id }; UI.renderSide(); paintShipIcons($('#side')); return;
       case 'select-fleet': UI.peekModal(); UI.view = { type: 'fleet', id }; Rn.R.sel = { type: 'fleet', id }; UI.renderSide(); paintShipIcons($('#side')); return;
       case 'build': if (G.enqueue(s, s.planets[id], 'building', el.dataset.b)) { ST.Audio.sfx('build'); if (el.dataset.close) UI.closeModal(); UI.refresh(); } else ST.Audio.sfx('error'); paintShipIcons($('#side')); return;
       case 'event-choose': {
@@ -672,13 +755,14 @@
       case 'interlude': UI.showInterlude(id, true); return;
       case 'task-pay': { if (ST.Ithran.payTribute(s, 0)) { UI.closeModal(); UI.renderTopbar(); const m = s.messages.filter(x => x.fid === 0 && x.key === 'msgTaskDone').pop(); if (m) UI.showTask(m); } return; }
       case 'open-chronicle': UI.openChronicle(); return;
+      case 'council-show': ST.Tutorial.go('councilDo'); return;
       case 'open-book': UI.openBook(el.dataset.tab); return;
       case 'book-tab': UI.openBook(el.dataset.tab); ST.Audio.sfx('select'); return;
       case 'book-pin': UI.togglePin(el.dataset.id); return;
       case 'bk-fold': { const f = UI.bookFold || (UI.bookFold = {}); f[el.dataset.id] = !f[el.dataset.id]; UI.openBook('story'); ST.Audio.sfx('click'); return; }
       case 'tc-open': el.classList.toggle('open'); ST.Audio.sfx('click'); return;
       case 'dip-tab': UI.openDiplomacy(el.dataset.tab); ST.Audio.sfx('select'); return;
-      case 'story-goto': { UI.closeModal(); const sy = s.systems[id]; UI.view = { type: 'system', id }; Rn.R.sel = { type: 'system', id }; Rn.centerOn(sy.x, sy.y); UI.renderSide(); paintShipIcons($('#side')); return; }
+      case 'story-goto': { UI.peekModal(); const sy = s.systems[id]; UI.view = { type: 'system', id }; Rn.R.sel = { type: 'system', id }; Rn.centerOn(sy.x, sy.y); UI.renderSide(); paintShipIcons($('#side')); return; }
       case 'vm-next': UI.vmNext && UI.vmNext(); return;
       case 'trl-next': UI.trlNext && UI.trlNext(); return;
       case 'trl-skip': UI.trlSkip && UI.trlSkip(); return;
@@ -736,10 +820,7 @@
         const fl = s.fleets.find(f => f.id === +el.dataset.fleet);
         if (el.dataset.close) UI.closeModal();
         if (fl && G.colonize(s, fl, s.planets[id])) {
-          ST.Audio.jingle('colony') || ST.Audio.sfx('colonize'); UI.view = { type: 'planet', id };
-          const sy = s.systems[s.planets[id].systemId]; for (let i = 0; i < 3; i++) Rn.R.effects.push({ x: sy.x, y: sy.y, t: -i * 0.35, life: 2.4, col: '95,211,138', big: true });
-          UI.refresh(); paintShipIcons($('#side'));
-          UI.showColony(id).then(() => processEvents(true));
+          colonyFounded(s, id);
           return;
         }
         UI.refresh(); paintShipIcons($('#side')); processEvents(true); return;
@@ -782,15 +863,36 @@
       case 'open-wartable': UI.openWarTable(); return;
       case 'open-goals': UI.openBook('goals'); return;
       case 'next-idle': {
-        // Der Reihe nach durch alle Planeten mit Handlungsbedarf, dringendste zuerst
-        const list = ST.Attention.all(s);
-        if (!list.length) return;
-        const curId = UI.view && UI.view.type === 'planet' ? UI.view.id : -1;
-        const cur = list.findIndex(x => x.pl.id === curId);
-        const nxtE = list[(cur + 1) % list.length], nxt = nxtE.pl;
-        const sys = s.systems[nxt.systemId];
-        UI.closeModal(); Rn.centerOn(sys.x, sys.y); Rn.R.sel = { type: 'system', id: sys.id };
-        UI.view = { type: 'planet', id: nxt.id }; UI.planetTab = nxtE.issues.some(x => x.id === 'idle') ? 'build' : 'overview'; UI.renderSide(); paintShipIcons($('#side')); $('#side').scrollTop = 0;
+        const group = el.dataset.group;
+        const curId = UI.view?.type === 'planet' ? UI.view.id : -1;
+        const row = ST.Attention.next(s, group, curId);
+        if (!row) { UI.refresh(); return; }
+        ST.Tutorial?.used(s, 'attention');
+        if (group === 'idleOnly' && UI.canPlan(s)) {
+          UI.openEmpire('prod', null, group);
+          return;
+        }
+        const pl = row.pl, sys = s.systems[pl.systemId];
+        UI.closeModal();
+        if (Rn.R.focus) {
+          Object.assign(Rn.R.focus.back, { x: sys.x, y: sys.y });
+          ST.SysView.close();
+        } else Rn.centerOn(sys.x, sys.y);
+        Rn.R.sel = { type: 'system', id: sys.id };
+        UI.view = { type: 'planet', id: pl.id };
+        UI.planetTab = group === 'idleOnly' ? 'build' : 'overview';
+        UI.renderSide(); paintShipIcons($('#side')); $('#side').scrollTop = 0;
+        return;
+      }
+      case 'gov-open': UI.openEmpire('prod', id); return;
+      case 'gov-toggle':
+      case 'gov-off': {
+        const p = s.planets[id];
+        if (p && p.owner === 0 && p.governor) {
+          ST.Governor.update(s, [id], a === 'gov-off' ? 'off' : p.governor.paused ? 'resume' : 'pause');
+          UI.refresh();
+          paintShipIcons($('#side'));
+        }
         return;
       }
       case 'empire-tab': UI.openEmpire(el.dataset.tab); return;
@@ -823,16 +925,9 @@
         UI.toast(T('outOfRange', { r: ST.i18n.fmt(G.fleetRange(s, 0)) }), 'bad'); if (ST.Tutorial.rangeHit) ST.Tutorial.rangeHit(s); return;
       }
       case 'send-all': {
-        // Alle eigenen Flotten im System zusammenlegen und gemeinsam losschicken
-        const sid = +el.dataset.sys;
-        // Flotten, die schon ein Ziel haben, behalten ihren Befehl
-        const mine = s.fleets.filter(f => f.owner === 0 && f.systemId === sid && f.dest == null);
-        const main = mine.length > 1 ? G.mergeFleets(s, 0, sid) : mine[0];
-        if (!main) return;
-        UI.pick = null;
-        UI.view = { type: 'fleet', id: main.id }; Rn.R.sel = { type: 'fleet', id: main.id };
-        UI.refresh(); paintShipIcons($('#side'));
-        if (ST.SysView.isOpen()) ST.SysView.close(); Rn.R.destMode = true; document.body.classList.add('dest-mode'); UI.toast(T('setDestHint')); return;
+        const ids = s.fleets.filter(f => f.owner === 0 && f.systemId === +el.dataset.sys && f.dest == null).map(f => f.id);
+        if (ids.length) chooseFleetTarget(ids);
+        return;
       }
       case 'split-open': { const fl = s.fleets.find(f => f.id === id); if (!fl) return; UI.pick = { id: fl.id, ships: Object.assign({}, fl.ships), open: true }; ST.Audio.sfx('click'); UI.renderSide(); paintShipIcons($('#side')); return; }
       case 'split-cancel': UI.pick = null; ST.Audio.sfx('click'); UI.renderSide(); paintShipIcons($('#side')); return;
@@ -843,12 +938,17 @@
         else { const c = el.dataset.cls; cur[c] = Math.max(0, Math.min(fl.ships[c], cur[c] + +el.dataset.d)); }
         UI.pick.ships = cur; ST.Audio.sfx('click'); UI.renderSide(); paintShipIcons($('#side')); return;
       }
+      case 'route': ST.FleetOrders.mapRoute(s, id); return;
       case 'dest-mode': {
         const fl = s.fleets.find(f => f.id === id);
         if (fl && fl.systemId != null && !UI.pickLabels(fl).n) { UI.toast(T('pickNoneToast'), 'bad'); return; }
-        if (ST.SysView.isOpen()) ST.SysView.close(); Rn.R.destMode = true; document.body.classList.add('dest-mode'); UI.toast(T('setDestHint')); return;
+        if (ST.SysView.isOpen()) ST.SysView.close(); Rn.R.destMode = true; document.body.classList.add('dest-mode'); UI.updateTurnButton(); UI.toast(T('setDestHint')); return;
       }
-      case 'stop-fleet': { const fl = s.fleets.find(f => f.id === id); if (fl) { fl.dest = null; snapToNearest(fl); } UI.refresh(); return; }
+      case 'stop-fleet': {
+        const fl = s.fleets.find(f => f.id === id);
+        if (!ST.FleetOrders.stop(s, fl)) UI.toast(T('rtNoStop'), 'bad');
+        UI.refresh(); return;
+      }
       case 'split': {
         const fl = s.fleets.find(f => f.id === id);
         if (!fl) return;
@@ -857,11 +957,17 @@
         const n = Object.values(ships).reduce((a, b) => a + b, 0);
         if (!n || n === G.fleetShipCount(fl)) return;
         UI.pick = null;
+        ST.Tutorial?.used(s, 'assembly');
         const nf = G.splitFleet(s, fl, ships);
         UI.view = { type: 'fleet', id: nf.id }; Rn.R.sel = { type: 'fleet', id: nf.id };
         UI.refresh(); paintShipIcons($('#side')); return;
       }
-      case 'merge': { UI.pick = null; const main = G.mergeFleets(s, 0, +el.dataset.sys); if (main) { UI.view = { type: 'fleet', id: main.id }; Rn.R.sel = { type: 'fleet', id: main.id }; } UI.refresh(); paintShipIcons($('#side')); return; }
+      case 'merge': { ST.Tutorial?.used(s, 'assembly'); UI.pick = null; const main = G.mergeFleets(s, 0, +el.dataset.sys); if (main) { UI.view = { type: 'fleet', id: main.id }; Rn.R.sel = { type: 'fleet', id: main.id }; } UI.refresh(); paintShipIcons($('#side')); return; }
+      case 'research-back':
+        if (ST.Tutorial.researchIntro()) ST.Tutorial.next();
+        else UI.closeTop();
+        return;
+      case 'research-full': ST.Tutorial.flags.fullResearch=true; UI.openResearch(); return;
       case 'set-research': {
         // Fortschritt bleibt pro Zweig erhalten
         const r = s.factions[0].research;
@@ -869,7 +975,7 @@
         if (r.current) r.saved[r.current] = r.progress;
         if (!G.canResearch(s.factions[0], el.dataset.b)) { ST.Audio.sfx('error'); return; }
         r.current = el.dataset.b; r.progress = r.saved[r.current] || 0;
-        UI.openResearch(el.dataset.b, G.lvl(s.factions[0], el.dataset.b) + 1); UI.renderTopbar(); ST.Audio.sfx('select');
+        UI.openResearch(el.dataset.b, ST.Tutorial.researchIntro()?undefined:G.lvl(s.factions[0], el.dataset.b) + 1); UI.renderTopbar(); ST.Audio.sfx('select');
         UI.toast(T('researchSwitched', { b: T('t_' + r.current), n: G.lvl(s.factions[0], r.current) + 1 }), 'good'); return;
       }
       case 'alloc-reset': { const pl = s.planets[id]; pl.alloc = G.defaultAlloc(s, pl); ST.Audio.sfx('click'); UI.refresh(); paintShipIcons($('#side')); return; }
@@ -885,9 +991,39 @@
         return;
       }
       case 'stance-set': { const fl = s.fleets.find(f => f.id === id); if (fl) { fl.stance = el.dataset.v; ST.Audio.sfx('click'); UI.renderSide(); paintShipIcons($('#side')); } return; }
-      case 'launch-fleet': UI.closeModal(); UI.view = { type: 'fleet', id }; Rn.R.sel = { type: 'fleet', id }; UI.refresh(); paintShipIcons(document); return;
-      case 'yard-ships': UI.closeModal(); UI.view = { type: 'planet', id }; UI.planetTab = 'ships'; Rn.R.sel = { type: 'planet', id }; UI.refresh(); paintShipIcons(document); return;
-      case 'colony-go': if (el.closest('.vb-modal')) UI.peekModal(); else UI.closeModal(); UI.view = { type: 'planet', id }; UI.planetTab = 'build'; Rn.R.sel = { type: 'planet', id }; UI.refresh(); paintShipIcons(document); return;
+      case 'launch-fleet': {
+        const fl=s.fleets.find(f=>f.id===id);
+        if (!fl) return;
+        UI.peekModal();
+        Rn.centerOn(fl.x,fl.y); Rn.flash(fl.x,fl.y);
+        UI.view={type:'fleet',id}; Rn.R.sel={...UI.view};
+        UI.refresh(); paintShipIcons($('#side')); $('#side').scrollTop=0; return;
+      }
+      case 'yard-ships':
+      case 'colony-go': {
+        const pl=s.planets[id], sys=pl && s.systems[pl.systemId];
+        if (!sys) return;
+        UI.peekModal();
+        Rn.centerOn(sys.x,sys.y); Rn.flash(sys.x,sys.y);
+        UI.view={type:'planet',id}; UI.planetTab=a==='yard-ships'?'ships':'build';
+        Rn.R.sel={type:'system',id:sys.id};
+        UI.refresh(); paintShipIcons($('#side')); $('#side').scrollTop=0; return;
+      }
+      case 'work-preview':
+      case 'work-cancel':
+      case 'work-apply': {
+        if (a === 'work-apply') {
+          const plan = G.workforcePlan(s, s.factions[0]);
+          for (const { pl, alloc } of plan) pl.alloc = alloc;
+          if (plan.length) {
+            UI.refresh(); paintShipIcons($('#side'));
+            UI.toast(T('workDone'), 'good', 'industry');
+          }
+        }
+        ST.Audio.sfx('click');
+        UI.openResearch(UI.researchSel, UI.researchN, a === 'work-preview');
+        return;
+      }
       case 'research-view': UI.researchView = el.dataset.v; ST.Save.setPref('researchView', el.dataset.v); ST.Audio.sfx('click'); UI.openResearch(UI.researchSel, UI.researchN); return;
       case 'lab-slots-info': { UI.labSlotInfo = !UI.labSlotInfo; ST.Audio.sfx('click'); if (document.querySelector('#modal-root .research-modal')) { UI.researchUnlockKeep = true; UI.openResearch(UI.researchSel, UI.researchN); } else UI.refreshLab && UI.refreshLab(); return; }
       case 'inv-front': { const f0 = s.factions[0]; if (G.invToFront(s, f0, el.dataset.key)) { ST.Audio.sfx('click'); const [kind, id] = el.dataset.key.split(':'); UI.toast(T('invFrontDone', { item: UI.unlockName({ kind, id }) }), 'gold', 'flask'); } if (document.querySelector('#modal-root .research-modal')) { UI.researchUnlockKeep = true; UI.openResearch(UI.researchSel, UI.researchN); } UI.renderTopbar(); return; }
@@ -918,6 +1054,22 @@
         if (p && yes && (p.type === 'peace' || p.type === 'alliance')) { UI.showMoment({ kind: 'treaty', other: p.from, type: p.type }).then(() => UI.openDiplomacy('peoples')); return; }
         UI.openDiplomacy('peoples'); return;
       }
+      case 'env-resume':
+        UI.closeModal();
+        ST.HomeUI.showFirsts(s);
+        return;
+      case 'env-talk':
+        UI.peekModal();
+        UI.openDiplomacy('peoples',id);
+        return;
+      case 'env-star': {
+        const sys=s.systems[id];
+        if (!sys || !s.factions[0].explored.includes(id)) return;
+        UI.peekModal(); Rn.centerOn(sys.x,sys.y); Rn.flash(sys.x,sys.y);
+        UI.view={type:'system',id}; Rn.R.sel={...UI.view}; UI.renderSide(); return;
+      }
+      case 'env-trade': case 'env-survey':
+        UI.previewEmbassy(s,id,+el.dataset.sys,a==='env-survey'); return;
       case 'open-diplomacy': UI.openDiplomacy('peoples'); return;
       case 'echo-calm': {
         const ml = (s.mail || []).find(x => x.id === id), rec = ml && ((s.echo && s.echo[0]) || []).find(x => x.t === ml.ref.t);
@@ -927,11 +1079,15 @@
       }
       case 'news-go': { const sy = s.systems[id]; if (!sy) return; Rn.centerOn(sy.x, sy.y); UI.view = { type: 'system', id }; Rn.R.sel = { type: 'system', id }; UI.renderSide(); paintShipIcons($('#side')); ST.Audio.sfx('select'); return; }
       case 'news-close': { const b = $('#news-ticker'); if (b) b.classList.add('off'); return; }
-      case 'moment-system': { if (el.closest('.vb-modal')) UI.peekModal(); else UI.closeModal(); const sy = s.systems[id]; Rn.centerOn(sy.x, sy.y); UI.view = { type: 'system', id }; Rn.R.sel = { type: 'system', id }; UI.renderSide(); paintShipIcons($('#side')); return; }
+      case 'moment-system': { UI.peekModal(); const sy = s.systems[id]; Rn.centerOn(sy.x, sy.y); UI.view = { type: 'system', id }; Rn.R.sel = { type: 'system', id }; UI.renderSide(); paintShipIcons($('#side')); return; }
       case 'moment-diplo': UI.wantDiplo = true; UI.closeModal(); return;
       case 'show-report': { const rep = s.reports.find(r => r.id === id); if (rep) ST.CombatUI.showReport(s, rep).then(() => UI.openMessages()); return; }
       case 'stat': UI.openStats(el.dataset.m); return;
-      case 'save-slot': ST.Save.saveSlot(s, +el.dataset.slot, s.factions[0].name); UI.toast(T('saved'), 'good'); UI.openMenu(); return;
+      case 'save-slot': {
+        const slot = +el.dataset.slot;
+        if (!ST.Save.saveSlot(s, slot, s.factions[0].name)) { UI.openMenu(slot); return; }
+        UI.toast(T('saved'), 'good'); UI.openMenu(); return;
+      }
       case 'load-slot': {
         if (!s) { try { startGame(ST.Save.loadSlot(+el.dataset.slot)); UI.toast(T('loaded'), 'good'); } catch (e) { UI.toast(T('importFailed'), 'bad'); } return; }
         try { const st = ST.Save.loadSlot(+el.dataset.slot); if (st) { startGame(st); UI.toast(T('loaded'), 'good'); } } catch (e) { UI.toast(T('importFailed'), 'bad'); }
@@ -949,20 +1105,11 @@
       <button class="btn small" data-action="load-slot" data-slot="${sl.slot}">${T('load')}</button></li>`).join('') || `<li class="muted">${T('emptySlot')}</li>`}</ul>`);
   }
 
-  function snapToNearest(fl) {
-    const s = M.state;
-    let best = null, bd = 1e9;
-    for (const sys of s.systems) { const d = G.dist(sys, fl); if (d < bd) { bd = d; best = sys; } }
-    if (bd < 1) { fl.systemId = best.id; return; }
-    // Im All stehen bleiben ist nicht vorgesehen: zum nächsten System weiterfliegen
-    G.setDestination(s, fl, best.id) ;
-  }
-
   function onChange(el) {
     const a = el.dataset.action, s = M.state;
     if (a === 'alloc') {
       const pl = s.planets[+el.dataset.id];
-      setAlloc(pl, el.dataset.key, +el.value / 100);
+      G.setAlloc(pl.alloc, el.dataset.key, +el.value / 100);
       UI.refresh(); paintShipIcons($('#side'));
     } else if (a === 'tax') {
       s.factions[0].taxRate = +el.value / 100; UI.refresh(); paintShipIcons($('#side'));
@@ -980,6 +1127,8 @@
       ST.Save.setPref('newsAuto', el.checked);
     } else if (a === 'log-auto') {
       ST.Save.setPref('logAuto', el.checked);
+    } else if (a === 'kade-tips') {
+      ST.Tutorial.setTips(s,el.checked);
     } else if (a === 'guide') {
       ST.Save.setPref('guide', el.checked); UI.refresh();
     } else if (a === 'tooltips') {
@@ -990,19 +1139,11 @@
       setLang(el.value);
     } else if (a === 'import') {
       const file = el.files[0]; if (!file) return;
-      ST.Save.importFile(file).then(st => { startGame(st); ST.Save.autosave(st); UI.toast(T('loaded'), 'good'); })
+      ST.Save.importFile(file).then(st => { startGame(st); if (UI.autosave(st)) UI.toast(T('loaded'), 'good'); })
         .catch(() => UI.toast(T('importFailed'), 'bad'));
     }
   }
   // Ein Regler wird gesetzt, die anderen passen sich anteilig an (Summe 100 %)
-  function setAlloc(pl, key, v) {
-    v = Math.max(0, Math.min(1, v));
-    const others = Object.keys(pl.alloc).filter(k => k !== key);
-    const rest = others.reduce((s, k) => s + pl.alloc[k], 0);
-    pl.alloc[key] = v;
-    for (const k of others) pl.alloc[k] = rest > 0 ? pl.alloc[k] / rest * (1 - v) : (1 - v) / others.length;
-  }
-
   // ---------- Karte: Maus und Tastatur ----------
   function setupMapInput() {
     const c = $('#map');
@@ -1041,7 +1182,7 @@
       select(hit);
     });
     // Doppelklick auf ein System oder einen Planeten: Systemansicht
-    c.addEventListener('dblclick', () => { if (M.state) openSysAt(Rn.hitTest(M.state, Rn.R.mouse.x, Rn.R.mouse.y)); });
+    c.addEventListener('dblclick', () => { if (M.state && !Rn.R.destMode) openSysAt(Rn.hitTest(M.state, Rn.R.mouse.x, Rn.R.mouse.y)); });
     function zoomMap(f) {
       if (Rn.R.focus) { if (f < 1) ST.SysView.close(); return; }
       const r = c.getBoundingClientRect(), mx = r.width / 2, my = r.height / 2;
@@ -1117,12 +1258,18 @@
     }, { passive: false });
 
     window.addEventListener('keydown', e => {
-      if (!M.state || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+      if (!M.state || e.target.tagName === 'SELECT') return;
+      if (e.target.tagName === 'INPUT' && !(e.key === 'Escape' && e.target.type === 'checkbox' &&
+          e.target.closest('#modal-root .modal'))) return;
       if (document.body.classList.contains('prolog')) return;
       const peek = $('#modal-root').classList.contains('peek');
       const open = $('#modal-root').classList.contains('open') && !peek;
       if (UI.evSkip && (e.key === 'Escape' || e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); UI.evSkip(); return; }
+      if (!open && e.key === 'Escape' && ST.Supply.pick(null)) return;
+      if (e.target.closest?.('#tr-panel,#df-panel') && (e.key === 'Enter' || e.key === ' ')) return;
       if (e.key === 'Escape') {
+        if ($('#turn-choice')) { $('#turn-keep').click(); return; }
+        if ($('#toasts.review')) { UI.setNoticeList(false); return; }
         if ($('#toast-hist') && !$('#toast-hist').hidden) { UI.toggleToastHist(false); return; }
         if (Rn.R.destMode) { cancelDest(); return; }
         if (peek) { UI.unpeekModal(); return; }
@@ -1132,7 +1279,8 @@
         else UI.openMenu();
         return;
       }
-      if (open || M.turnRunning) return;
+      if (open || M.turnRunning || (Rn.R.groupIds && e.key !== 'Enter')) return;
+      if (e.key === 'Enter' && (e.repeat || e.target.closest('button, a, summary'))) return;
       const k = e.key.toLowerCase();
       if (e.key === 'Enter') endTurn();
       else if (k === 'f') UI.openResearch();
@@ -1143,7 +1291,39 @@
       else if (k === 'h') { const pl = M.state.planets[M.state.factions[0].home]; if (pl) { Rn.centerOn(M.state.systems[pl.systemId].x, M.state.systems[pl.systemId].y); } }
     });
   }
-  function cancelDest() { Rn.R.destMode = false; document.body.classList.remove('dest-mode'); document.querySelectorAll('#toasts [data-hint=dest]').forEach(e => UI.dismissToast(e)); }
+  function chooseFleetTarget(ids, draft = null) {
+    cancelDest();
+    if (!$('#modal-root.peek')) UI.closeModal();
+    if (ST.SysView.isOpen()) ST.SysView.close();
+    Rn.R.groupIds = ids.slice();
+    Rn.R.routeDraft = draft;
+    Rn.R.destMode = true;
+    document.body.classList.add('dest-mode');
+    UI.updateTurnButton();
+    const strip = document.createElement('div');
+    if (draft) {
+      draft.panel = strip;
+      draft.mount(strip, cancelDest);
+      UI.renderSide();
+      $('#side').scrollTop = 0;
+      return;
+    }
+    strip.id = 'fo-pick';
+    strip.innerHTML = `<b>${T('foPick', { n: ids.length })}</b><button class="btn small">${T('cancel')}</button>`;
+    strip.querySelector('button').onclick = cancelDest;
+    document.body.appendChild(strip);
+  }
+  function cancelDest() {
+    const draft = Rn.R.routeDraft;
+    Rn.R.groupIds = null;
+    Rn.R.routeDraft = null;
+    $('#fo-pick')?.remove();
+    $('#turn-choice')?.remove();
+    Rn.R.destMode = false;
+    UI.updateTurnButton();
+    document.body.classList.remove('dest-mode'); document.querySelectorAll('#toasts [data-hint=dest]').forEach(e => UI.dismissToast(e));
+    if (draft) { UI.renderSide(); paintShipIcons($('#side')); }
+  }
   // Tooltip für einen Planeten auf der Karte
   function planetMapTip(pl) {
     const s = M.state, own = pl.owner != null ? s.factions[pl.owner] : null;
@@ -1156,6 +1336,7 @@
   }
   function select(hit) {
     const s = M.state;
+    if (ST.StrategyMap.economy() && Rn.R.layerHits && ST.Supply.pick(hit)) return;
     if (hit && hit.type === 'planet') {
       // Planet direkt aus der Karte öffnen (eigene: Verwaltung, fremde: Steckbrief)
       const pl = s.planets[hit.id];
@@ -1182,17 +1363,26 @@
       // Bei eigenem Einzelplaneten direkt den Planeten öffnen
       const sys = s.systems[hit.id];
       const mine = sys.planets.map(id => s.planets[id]).filter(p => p.owner === 0);
-      UI.view = mine.length === 1 && sys.planets.length === 1 ? { type: 'planet', id: mine[0].id } : { type: 'system', id: hit.id };
+      UI.view = !ST.StrategyMap.defense() && !ST.StrategyMap.economy() && mine.length === 1 && sys.planets.length === 1 ? { type: 'planet', id: mine[0].id } : { type: 'system', id: hit.id };
       keepInView(sys);
     }
     if (hit) ST.Audio.sfx('select');
     UI.renderSide(); paintShipIcons($('#side'));
   }
   function sendSelectedTo(hit) {
-    const s = M.state;
-    cancelDest();
+    const s = M.state, group = Rn.R.groupIds, draft = Rn.R.routeDraft;
     const sel = Rn.R.sel;
     if (hit && (hit.type === 'idle' || hit.type === 'planet')) hit = { type: 'system', id: s.planets[hit.id].systemId };
+    if (draft) {
+      $('#turn-choice')?.remove();
+      if (hit?.type === 'system') draft.add(hit.id);
+      return;
+    }
+    cancelDest();
+    if (group) {
+      if (hit && hit.type === 'system') ST.FleetOrders.show(s, group, hit.id);
+      return;
+    }
     if (!sel || sel.type !== 'fleet' || !hit || hit.type !== 'system') return;
     const fl = s.fleets.find(f => f.id === sel.id);
     if (!fl || fl.owner !== 0) return;
@@ -1209,6 +1399,7 @@
       if (pick && fl.dest != null && n < total) {
         const rest = {};
         for (const c in fl.ships) if (fl.ships[c] - pick[c] > 0) rest[c] = fl.ships[c] - pick[c];
+        ST.Tutorial?.used(s, 'assembly');
         const stay = G.splitFleet(s, fl, rest);
         stay.dest = null;
         UI.toast(T('pickSent', { n, rest: total - n }), 'good', 'fleet');
@@ -1223,16 +1414,24 @@
     const dt = Math.min(0.1, (now - M.last) / 1000 || 0); M.last = now;
     if (M.state) {
       Rn.draw(M.state, dt);
-      for (const p of UI.portraits) {
-        const c = p.canvas;
+      const dpr = window.devicePixelRatio || 1;
+      for (const c of UI.visiblePortraits) {
         if (!c.isConnected) continue;
-        const dpr = window.devicePixelRatio || 1;
-        if (!c.dataset.w) { c.dataset.w = c.width; c.dataset.h = c.height; c.style.width = c.width + 'px'; c.style.height = c.height + 'px'; c.width *= dpr; c.height *= dpr; }
+        const planet = M.state.planets[+c.dataset.planet];
+        if (!planet) continue;
+        if (!c.dataset.w) {
+          c.dataset.w = c.width; c.dataset.h = c.height;
+          c.style.width = c.width + 'px'; c.style.height = c.height + 'px';
+        }
+        if (c.width !== Math.round(+c.dataset.w * dpr) || c.height !== Math.round(+c.dataset.h * dpr)) {
+          c.width = Math.round(+c.dataset.w * dpr);
+          c.height = Math.round(+c.dataset.h * dpr);
+        }
         const ctx = c.getContext('2d');
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, c.dataset.w, c.dataset.h);
         const w = +c.dataset.w;
-        Rn.drawPlanet(ctx, w / 2, w / 2, w * (p.planet.type === 'gas' ? 0.3 : 0.4), p.planet, Rn.R.time, { spin: 3, dpr });
+        Rn.drawPlanet(ctx, w / 2, w / 2, w * (planet.type === 'gas' ? 0.3 : 0.4), planet, Rn.R.time, { spin: 3, dpr });
       }
     }
     // Porträts (Völker, Beraterin) leben: Blinzeln, Leuchten
@@ -1319,14 +1518,21 @@
     Rn.init($('#map'));
     setupMapInput();
     document.addEventListener('click', e => {
+      if (!e.target.closest('#toast-dock') && $('#toasts.review')) UI.setNoticeList(false);
       if (!e.target.closest('#toast-dock') && !e.target.closest('#modal-root') && $('#toast-hist') && !$('#toast-hist').hidden) UI.toggleToastHist(false);
       const el = e.target.closest('[data-action]');
       if (!el || el.tagName === 'INPUT' || el.tagName === 'SELECT') return;
+      if (el.id === 'btn-end-turn') { endTurn(); return; }
+      // Beim Planen den Entwurf nicht durch fremde Aktionen stillschweigend verwerfen.
+      if (Rn.R.routeDraft && el.dataset.action !== 'map-zoom') {
+        UI.toast(T('rtPending'));
+        return;
+      }
+      if (Rn.R.groupIds && !Rn.R.routeDraft) cancelDest();
       if (el.tagName === 'BUTTON' && !['build', 'build-ship', 'select-planet', 'select-fleet', 'select-system'].includes(el.dataset.action)) ST.Audio.sfx('click');
       UI.seqHold = false;
       // Nur ein echter Klick auf den Knopf oben beendet das Leuchten (nicht das Öffnen aus dem Einführungskärtchen)
       if (el.dataset.action === 'top' && ST.HomeUI && e.isTrusted) ST.HomeUI.markSeen(M.state, el);
-      if (el.id === 'btn-end-turn') { endTurn(); return; }
       if (el.dataset.action === 'seq-continue') { UI.seqRelease(); return; }
       if (el.id === 'btn-research') { UI.openResearch(); return; }
       if (el.id === 'btn-diplomacy') { UI.openDiplomacy('peoples'); return; }
@@ -1350,6 +1556,8 @@
     requestAnimationFrame(loop);
   }
 
+  M.colonyFounded = colonyFounded;
+  M.chooseFleetTarget = chooseFleetTarget;
   M.processEvents = processEvents;
   M.endTurn = endTurn; M.startGame = startGame; M.paintShipIcons = paintShipIcons; M.showTitle = showTitle; M.showMoments = showMoments;
   ST.Main = M;

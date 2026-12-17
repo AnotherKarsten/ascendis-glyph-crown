@@ -6,12 +6,12 @@
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const tip = html => `data-tip="${esc(html)}"`;
 
-  const UI = { state: null, view: null, portraits: [], faces: [], busy: false };
+  const UI = { state: null, view: null, visiblePortraits: new Set(), faces: [], busy: false };
 
   // ---------- Hilfen ----------
   function costHtml(c, f, pl) {
     const parts = [];
-    // Transport: fehlt Material auf diesem Planeten, kommt es von anderen Welten (sofort oder nach 1 Runde)
+    // Transport: fehlt Material auf diesem Planeten, kommt es von anderen Welten (sofort oder nach TRANSIT_TURNS Runden)
     let tr = '';
     if (pl && pl.owner === 0 && (c.ore || c.crystal) && (!f || (f.ore >= (c.ore || 0) && f.crystal >= (c.crystal || 0)))) {
       const ti = G.transportInfo(UI.state, pl, c);
@@ -62,6 +62,7 @@
   function msgDetail(s, m) {
     const p = m.params || {};
     if (m.reportId) { const rep = s.reports.find(r => r.id === m.reportId); if (rep) return () => ST.CombatUI.showReport(s, rep); }
+    if (m.key === 'msgSplinter' && p.by === 0 && s.ithran?.splinters[m.splinter]) return () => showSplinter(m);
     if (m.key === 'msgResearchDone' && p.branch) return () => showUnlock(p.branch, p.level);
     if (m.key === 'msgInvented' && p.item) return () => showInventions([[p.kind, p.item, m.patent, m.holder]]);
     if (m.key === 'msgWonderBuilt' && m.planetId != null) return () => showWonder(m.planetId);
@@ -71,20 +72,73 @@
     const h = $('#toast-hist'); if (!h) return;
     const show = force != null ? force : h.hidden;
     h.hidden = !show;
-    if (show) { renderToastHist(); UI.state.msgReadSeq = UI.state.msgSeq || 0; paintBell(); renderTopbar(); placeDock(); }
+    if (show) setNoticeList(false);
+    if (show) { renderToastHist(); UI.state.msgReadSeq = UI.state.msgSeq || 0; paintBell(); renderTopbar(); }
+    placeDock();
   }
-  // Der Stapel weicht nach oben aus, wenn Pfad-Kasten oder Einführung unten links stehen
+  // Freier Streifen auf der Karte zwischen Kartenwahl, Kade und Rundensteuerung.
   function placeDock() {
-    const d = $('#toast-dock'); if (!d) return;
-    let bottom = 16;
-    for (const sel of ['#path-box', '#tutorial']) {
-      const e = $(sel); if (!e || !e.getClientRects().length || getComputedStyle(e).display === 'none' || getComputedStyle(e).visibility === 'hidden') continue;
-      const r = e.getBoundingClientRect(); if (!r.height || r.left > 200) continue;
-      bottom = Math.max(bottom, window.innerHeight - r.top + 10);
+    const dock=$('#toast-dock'), map=$('#map');
+    if (!dock || !map || !UI.state) return;
+    const rect=map.getBoundingClientRect();
+    if (!rect.width) return;
+    const back=$('#modal-root.peek .peek-back'), tut=$('#tutorial');
+    const width=Math.max(0,rect.width-32);
+    let top=Math.max(rect.top,$('#map-views').getBoundingClientRect().bottom,
+      $('#sv-chip')?.getBoundingClientRect().bottom || 0,
+      $('#fo-pick')?.getBoundingClientRect().bottom || 0,
+      $('#news-ticker.show:not(.off)')?.getBoundingClientRect().bottom || 0)+10;
+    if (back && !document.body.classList.contains('dest-mode')) {
+      back.style.top=Math.round(top)+'px';
+      top+=back.offsetHeight+10;
     }
-    // auf niedrigen Bildschirmen (Handy quer) nie über den oberen Rand hinaus schieben
-    bottom = Math.max(16, Math.min(bottom, window.innerHeight - d.offsetHeight - 64));
-    d.style.bottom = Math.round(bottom) + 'px';
+    const end=$('#end-turn-box').getBoundingClientRect();
+    let bottom=end.left<Math.min(width+24,438) ? end.top-10 : rect.bottom-16;
+    if (tut) {
+      tut.style.setProperty('--map-safe-top',Math.round(top)+'px');
+      if (tut.classList.contains('tut-up')) top+=tut.offsetHeight+10;
+    }
+    for (const box of [$('#path-box'),tut]) {
+      if (!box || box.classList.contains('tut-up') || !box.offsetHeight) continue;
+      bottom=Math.min(bottom,box.getBoundingClientRect().top-10);
+    }
+    dock.style.maxWidth=width+'px';
+    dock.style.bottom=Math.round(innerHeight-bottom)+'px';
+    const room=Math.max(0,Math.floor(bottom-top)-($('#toast-bell').hidden?0:40));
+    dock.style.setProperty('--notice-room',room+'px');
+    const box=$('#toasts'), list=[...box.querySelectorAll('.toast:not([data-gone])')];
+    let toggle=$('#toast-more');
+    if (!toggle && list.length<2) return;
+    if (!toggle) {
+      toggle=document.createElement('button');
+      toggle.id='toast-more'; toggle.className='btn small';
+      toggle.setAttribute('aria-controls','toasts');
+      toggle.onclick=()=>setNoticeList(!box.classList.contains('review'));
+      dock.appendChild(toggle);
+    }
+    const compact=list.length>1 && (!!back || rect.width<560 || Math.min(innerHeight*.34,room)<list.length*84);
+    if (!compact && box.classList.contains('review')) { setNoticeList(false); return; }
+    const expanded=box.classList.contains('review');
+    const first=list.filter(e=>e.classList.contains('bad')).at(-1) || list.at(-1);
+    for (const e of list) e.classList.toggle('notice-first',e===first);
+    box.classList.toggle('compact',compact && !expanded);
+    toggle.hidden=!compact || !$('#toast-hist').hidden;
+    toggle.setAttribute('aria-expanded',String(expanded));
+    if (compact) toggle.textContent=expanded ? T('mapNoticesLess') : T('mapNoticesMore',{n:list.length-1});
+  }
+  function setNoticeList(show) {
+    const box=$('#toasts');
+    if (box.classList.contains('review')===show) return;
+    box.classList.toggle('review',show);
+    for (const e of box.children) e.noticeTimer?.();
+    placeDock();
+    if (show) box.scrollTop=0;
+  }
+  window.addEventListener('resize',placeDock);
+  if (typeof ResizeObserver==='function' && $('#map-views')) {
+    const observer=new ResizeObserver(placeDock);
+    observer.observe($('#map-views'));
+    observer.observe($('#map'));
   }
   // Erfolge öffnen ihr Fenster nur noch auf Wunsch: Knopf in der Kurzmeldung bzw. im Lagezentrum
   UI.replay = new Map(); let replayN = 0;
@@ -92,7 +146,8 @@
   function dismissToast(el) {
     if (!el || el.dataset.gone) return;
     el.dataset.gone = 1; clearTimeout(el._t); el.classList.add('out');
-    setTimeout(() => el.remove(), 450);
+    setTimeout(() => { el.remove(); placeDock(); }, 450);
+    if ($('#toast-more')) placeDock();
   }
   function toast(text, kind, icon, act) {
     if (UI.notes && !UI.acting) { if (!UI.notes.some(n => n.text === text)) UI.notes.push({ text, kind: kind || '', icon, act }); return; }
@@ -108,40 +163,97 @@
     const ms = Math.min(12000, 6500 + text.length * 50);
     el.style.setProperty('--dur', ms + 'ms');
     let left = ms, t0 = 0;
-    const run = () => { if (el.dataset.gone) return; t0 = Date.now(); el._t = setTimeout(() => dismissToast(el), left); el.classList.remove('paused'); };
-    el.addEventListener('mouseenter', () => { clearTimeout(el._t); left = Math.max(800, left - (Date.now() - t0)); el.classList.add('paused'); });
-    el.addEventListener('mouseleave', run);
+    el.noticeTimer = () => {
+      if (el.dataset.gone) return;
+      const paused=box.classList.contains('review') || el.matches(':hover');
+      if (paused && el._t) {
+        clearTimeout(el._t); el._t=null;
+        left=Math.max(800,left-(Date.now()-t0));
+      } else if (!paused && !el._t) {
+        t0=Date.now(); el._t=setTimeout(()=>dismissToast(el),left);
+      }
+      el.classList.toggle('paused',paused);
+    };
+    el.addEventListener('mouseenter',el.noticeTimer);
+    el.addEventListener('mouseleave',el.noticeTimer);
     box.appendChild(el);
-    run();
+    el.noticeTimer();
     const live = [...box.children].filter(x => !x.dataset.gone);
     while (live.length > TOAST_MAX) dismissToast(live.shift());
     placeDock();
+    box.scrollTop=box.scrollHeight;
   }
   function bar(frac, cls) { return `<span class="bar ${cls || ''}"><i style="width:${Math.max(0, Math.min(100, frac * 100))}%"></i></span>`; }
   const rewardHtml = r => Object.entries(r).map(([k, v]) => `<span class="res ${k === 'credits' ? 'cr' : k === 'research' ? 'resr' : k}">${I(k === 'credits' ? 'credits' : k)}+${v}</span>`).join('');
 
   // ---------- Menüleiste ----------
+  function supremacyText(s) {
+    const run = s.supremacy;
+    if (!run) return '';
+    const left = G.SUPREMACY.turns - run.held;
+    return T(left === 1 ? 'supremacyLast' : 'supremacyStatus', {
+      who: s.factions[run.leader].name, n: run.held, total: G.SUPREMACY.turns, left
+    });
+  }
+  function finalPhaseNotes(s, msgs) {
+    const out = [];
+    for (const m of msgs) if (m.key === 'msgSupremacyLost')
+      out.push({ text: messageText(s, m), kind: 'warn', icon: 'goal' });
+    if (s.supremacy) {
+      const mine = s.supremacy.leader === 0;
+      out.push({ text: supremacyText(s) + ' ' + T(mine ? 'supremacyHold' : 'supremacyContest'), kind: mine ? 'gold' : 'bad', icon: 'goal' });
+    }
+    for (const m of msgs) if (m.key === 'msgInvadeWin') {
+      const pl = s.planets[m.planetId];
+      if (pl && pl.owner === 0 && pl.conqueredTurn === s.turn - 1 && pl.morale < G.HYPNOSIS_MORALE)
+        out.push({ text: T('occupationRisk', { planet: pl.name }), kind: 'warn', icon: 'shield', act: { action: 'colony-go', id: pl.id } });
+    }
+    return out;
+  }
+  function researchPercent(points,cost) {
+    return `<span class="rs-percent">${Math.max(0,Math.min(100,Math.floor(points * 100 / cost)))} %</span>`;
+  }
+  function updateTurnButton() {
+    const btn = $('#btn-end-turn');
+    if (!btn) return;
+    btn.disabled = !!ST.Main?.turnRunning;
+    const r = ST.Render.R;
+    const key = btn.disabled ? 'turnBusy' : r.routeDraft ? 'turnRoute' :
+      r.destMode ? 'turnTarget' : pendingMessage() ? 'turnMessage' :
+      UI.seqWait.length ? 'turnReports' : 'btnEndTurn';
+    const label = btn.querySelector('[data-t]');
+    label.dataset.t = key;
+    label.textContent = btn.title = T(key);
+    btn.classList.toggle('pending', !btn.disabled && key !== 'btnEndTurn');
+  }
   function renderTopbar() {
+    updateTurnButton();
+    $('#btn-menu').classList.toggle('save-error', failedAuto.has(UI.state));
     const s = UI.state, f = s.factions[0];
     const t = G.factionTotals(s, 0);
     const r = f.research;
     const cost = r.current ? D.techCost(G.lvl(f, r.current)) : 0;
     const net = t.credits - t.upkeep;
-    const attnList = ST.Attention.all(s), idle = attnList.length;
-    const crit = attnList.filter(x => x.issues.some(i => i.lvl === 'crit')).length;
+    const attnList = ST.Attention.all(s);
     const rk = ST.Progress.rankInfo(s, 0);
+    const canResearch = D.TECH_BRANCHES.some(b => G.lvl(f, b) < D.TECH_MAX);
     const turnsRes = r.current ? Math.max(1, Math.ceil((cost - r.progress) / Math.max(0.1, t.research))) : 0;
+    const researchTip = r.current ? T('tipResearch', { n: fmt(t.research, 1), t: turnsRes })
+      : T(canResearch ? 'noResearch' : 'tipResearchComplete');
+    const run = s.supremacy;
+    const rankTip = T('tipRank', { score: rk.score, next: rk.next || '–', bonus: Math.round(ST.Progress.RANK_BONUS * 100 * rk.rank) });
     $('#res-bar').innerHTML = `
       <div class="stat turn" ${tip(s.settings.goal === 'conquest' ? T('tipTurnNoLimit', { n: s.turn }) : T('tipTurn', { n: s.turn, max: s.settings.turnLimit }))}><span class="lbl">${T('turn')}</span><b>${s.turn}</b></div>
       <div class="stat" ${tip(T('tipCredits', { tax: fmt(t.credits - t.trade, 1), trade: fmt(t.trade, 1), upkeep: fmt(t.upkeep, 1), net: fmt(net, 1) }))}>${I('credits', 'cr')}<b>${fmt(f.credits)}</b><span class="cr-flow"><small class="pos">+${fmt(t.credits, 1)}</small><small class="neg">−${fmt(t.upkeep, 1)}</small></span><small class="cr-net ${net < 0 ? 'neg' : 'pos'}">= ${net >= 0 ? '+' : ''}${fmt(net, 1)}</small></div>
       <div class="stat" ${tip(T('tipOre', { n: fmt(t.ore, 1) }) + '<br>' + T('tipStoreAll'))}>${I('ore', 'ore')}<b>${fmt(f.ore)}</b><small class="pos">+${fmt(t.ore, 1)}</small></div>
       <div class="stat" ${tip(T('tipCrystal', { n: fmt(t.crystal, 1) }) + '<br>' + T('tipStoreAll'))}>${I('crystal', 'crystal')}<b>${fmt(f.crystal)}</b><small class="pos">+${fmt(t.crystal, 1)}</small></div>
       <div class="stat" ${tip(T('tipPop', { n: fmt(t.pop, 1), p: t.planets }))}>${I('pop', 'popc')}<b>${fmt(t.pop, 1)}</b><small>${T('mio')}</small></div>
-      <div class="stat research-stat" data-action="open-research" ${tip(T('tipResearch', { n: fmt(t.research, 1), t: turnsRes }) + (t.labCost ? '<br>' + T('tipLabFocusCost', { n: fmt(t.labCost, 1) }) : ''))}>
-        ${I(r.current || 'research', 'resc')}<span class="rs-name">${r.current ? T('t_' + r.current) + ' ' + (G.lvl(f, r.current) + 1) : T('maxLevel')}</span>
-        ${bar(cost ? r.progress / cost : 1)}</div>${labStat(f)}
-      <div class="stat research-stat rank-stat" id="rank-box" data-action="open-goals" ${tip(T('tipRank', { score: rk.score, next: rk.next || '–', bonus: Math.round(ST.Progress.RANK_BONUS * 100 * rk.rank) }))}>
-        ${I('rank', 'rankc')}<span class="rs-name">${T('rank_' + rk.rank)}</span>${bar(rk.frac, 'gold')}</div>`;
+      <div class="stat research-stat" data-action="open-research" ${tip(researchTip + (r.current && t.labCost ? '<br>' + T('tipLabFocusCost', { n: fmt(t.labCost, 1) }) : ''))}>
+        ${I(r.current || 'research', 'resc')}<span class="rs-name">${r.current ? T('t_' + r.current) + ' ' + (G.lvl(f, r.current) + 1) : (canResearch ? '–' : T('maxLevel'))}</span>
+        ${bar(cost ? r.progress / cost : (canResearch ? 0 : 1))}${cost ? researchPercent(r.progress,cost) : ''}</div>${labStat(f)}
+      <div class="stat research-stat rank-stat" id="rank-box" data-action="open-goals" ${tip(run ? esc(supremacyText(s)) + '<br>' + rankTip : rankTip)}>
+        ${I(run ? 'goal' : 'rank', 'rankc')}<span class="rs-name">${run ? `<span class="${run.leader === 0 ? 'pos' : 'neg'}">${T(run.leader === 0 ? 'supremacyUs' : 'supremacyThem')} ${run.held}/${G.SUPREMACY.turns}</span>` : T('rank_' + rk.rank)}</span>
+        ${bar(run ? run.held / G.SUPREMACY.turns : rk.frac, 'gold')}</div>`;
     const unread = unreadCount(s);
 
     const mu = mailUnread(s), mImp = (s.mail || []).some(m => !m.read && m.prio > 1);
@@ -159,11 +271,19 @@
     $('#btn-chronicle').dataset.count = chrN || '';
     $('#btn-chronicle').dataset.tip = chrN ? T('tipChrOpen', { m: chrM, t: chrT, r: chrR }) : T('bkTitle');
     // Was wartet auf den Spieler? Deutlich neben dem Zug-Knopf
-    const canResearch = D.TECH_BRANCHES.some(b => G.lvl(f, b) < D.TECH_MAX);
     const noRes = !r.current && canResearch;
-    $('#idle-hint').innerHTML = (idle ? `<button class="attn ${crit ? 'crit' : ''}" data-action="next-idle" ${tip(T('tipNextAttn') + (crit ? '<br>' + T('attnCritTip', { n: crit }) : ''))}>${I(crit ? 'event' : 'industry')}<span>${T('attnPlanets', { n: idle })}</span><b>${I('next')}</b></button>` : '')
-      + (noRes ? `<button class="attn" data-action="open-research">${I('research')}<span>${T('noResearch')}</span></button>` : '');
-    $('#idle-hint').style.display = idle || noRes ? '' : 'none';
+    const groups = attnList.groups;
+    const hint = (group, icon, label, description) => {
+      const n = groups[group].length;
+      if (!n) return '';
+      const title = T(label), help = T(description);
+      return `<button class="attn ${group}" data-action="next-idle" data-group="${group}" aria-label="${esc(title + ' ' + n + '. ' + help)}" ${tip(help)}>${I(icon)}<span>${title}</span><b>${n}</b></button>`;
+    };
+    $('#idle-hint').innerHTML = hint('critical', 'event', 'attnCritical', 'attnCriticalTip')
+      + hint('warning', 'info', 'attnWarning', 'attnWarningTip')
+      + hint('idleOnly', 'industry', 'attnIdle', canPlan(s) ? 'attnIdleTip' : 'attnBuildTip')
+      + (noRes ? `<button class="attn" data-action="open-research" aria-label="${esc(T('noResearch'))}" ${tip(T('noResearch'))}>${I('research')}<span>${T('noResearch')}</span></button>` : '');
+    $('#idle-hint').style.display = attnList.length || noRes ? '' : 'none';
     $('.research-stat') && $('.research-stat').classList.toggle('attn-stat', noRes);
     fitTopbar();
   }
@@ -181,9 +301,18 @@
 
   // ---------- Seitenleiste ----------
   function renderSide() {
+    ST.StrategyMap.invalidate();
     const s = UI.state, v = UI.view;
+    const draft = ST.Render.R.routeDraft;
+    if (draft?.panel) {
+      const side = $('#side');
+      if (!side.contains(draft.panel)) side.replaceChildren(draft.panel);
+      collectCanvases();
+      return;
+    }
     let html = '';
     if (!v) html = overviewPanel(s);
+    else if (v.type === 'situation') html = ST.Situation.panel(s);
     else if (v.type === 'system') html = systemPanel(s, s.systems[v.id]);
     else if (v.type === 'planet') html = planetPanel(s, s.planets[v.id]);
     else if (v.type === 'fleet') {
@@ -194,18 +323,53 @@
     const key = v ? v.type + v.id + (v.type === 'planet' ? UI.planetTab || '' : '') : 'overview';
     const scroll = side.dataset.key === key ? side.scrollTop : 0;
     side.innerHTML = html;
+    const defense = side.querySelector('#df-panel');
+    if (defense) ST.Defense.mount(defense,s,v.id);
+    const supply = side.querySelector('#tr-panel');
+    if (supply) ST.Supply.mount(supply,s,s.systems[v.id]);
+    const expansion = side.querySelector('#xp-panel');
+    if (expansion) ST.Expansion.mount(expansion, s, s.systems[v.id]);
     side.dataset.key = key;
     side.scrollTop = scroll;
     collectCanvases();
     ST.Tutorial && ST.Tutorial.update();
   }
+  // Der Browser berücksichtigt auch die Ausschnitte verschachtelter Scrollbereiche.
+  // Nur eine sichtbare Fläche zählt, keine bloße Berührung an der Kante.
+  let observedPortraits = new Set();
+  const portraitObserver = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
+    for (const { target, intersectionRatio } of entries) {
+      if (intersectionRatio > 0 && observedPortraits.has(target)) UI.visiblePortraits.add(target);
+      else UI.visiblePortraits.delete(target);
+    }
+  }, { threshold: 0.000001 }) : null;
+
+  function collectPortraits() {
+    const next = new Set(document.querySelectorAll('canvas.portrait'));
+    if (!portraitObserver) {
+      UI.visiblePortraits = next;
+      return;
+    }
+    // Bestehende Bilder beim Öffnen eines Fensters weiterzeichnen. Späte Meldungen
+    // für bereits ersetzte Bilder dürfen sie nicht wieder in die Schleife aufnehmen.
+    for (const c of observedPortraits) {
+      if (next.has(c)) continue;
+      portraitObserver.unobserve(c);
+      UI.visiblePortraits.delete(c);
+    }
+    for (const c of next) if (!observedPortraits.has(c)) portraitObserver.observe(c);
+    observedPortraits = next;
+  }
+
   function collectCanvases() {
-    const s = UI.state;
-    UI.portraits = [];
-    document.querySelectorAll('canvas.portrait').forEach(c => UI.portraits.push({ canvas: c, planet: s.planets[+c.dataset.planet] }));
+    collectPortraits();
     UI.faces = [...document.querySelectorAll('canvas.face')];
     UI.scenes = [...document.querySelectorAll('canvas.scene')];
     UI.planetViews = [...document.querySelectorAll('canvas.planet-view')];
+  }
+
+  function canPlan(s) {
+    return !ST.HomeUI?.guideOn() || !!s.guide?.menus?.empire || !!s.factions[0].launched;
   }
 
   function waitingCard(s) {
@@ -213,15 +377,19 @@
     const f = s.factions[0];
     const noRes = !f.research.current && D.TECH_BRANCHES.some(b => G.lvl(f, b) < D.TECH_MAX);
     if (!list.length && !noRes) return '';
-    const MAX = 8, more = list.length - MAX;
+    const MAX = 8;
+    const idle = list.length > MAX && canPlan(s) ? list.groups.idleOnly.length : 0;
+    const visible = idle ? list.groups.critical.concat(list.groups.warning) : list;
+    const more = visible.length - MAX;
     return `<div class="card waiting-card"><div class="card-head">${I('info')}<h3>${T('waitingTitle')}</h3>${list.length ? `<span class="count">${list.length}</span>` : ''}</div>
       ${noRes ? `<div class="wait-row" data-action="open-research">${I('research')}<span class="grow">${T('noResearch')}</span><span class="link">${T('choose')}</span></div>` : ''}
-      ${list.slice(0, MAX).map(({ pl, issues }) => {
+      ${visible.slice(0, MAX).map(({ pl, issues }) => {
         const top = issues[0];
         return `<div class="wait-row ${top.lvl}" data-action="select-planet" data-id="${pl.id}" data-tab="${top.id === 'idle' ? 'build' : 'overview'}"><canvas class="portrait mini" width="26" height="26" data-planet="${pl.id}"></canvas>
           <span class="grow ellipsis"><b>${esc(pl.name)}</b> <span class="sub ${top.lvl === 'crit' ? 'neg' : ''}">${issueLabel(top)}</span></span>${issueIcons(s, pl, issues)}${fixButton(s, pl, top, true)}</div>`;
       }).join('')}
-      ${more > 0 ? `<div class="wait-more sub">${T('attnMore', { n: more })}</div>` : ''}</div>`;
+      ${more > 0 ? `<div class="wait-more sub">${T('attnMore', { n: more })}</div>` : ''}
+      ${idle ? `<button class="wait-idle" data-action="next-idle" data-group="idleOnly" ${tip(T('attnIdleTip'))}>${I('industry')}${T('attnIdle')} <b>${idle}</b>${I('next')}</button>` : ''}</div>`;
   }
 
   // ---------- Handlungsbedarf je Planet ----------
@@ -367,11 +535,12 @@
         ${o.reqOk && o.possible ? `<div class="cost">${costHtml(o.cost, f, pl)}</div>` : ''}</div><div class="b-act">${action}</div></li>`;
   }
   function fleetRow(s, fl) {
+    const count = G.fleetShipCount(fl);
     const where = fl.dest != null ? T('inTransit', { name: s.systems[fl.dest].name }) : T('inSystem', { name: s.systems[fl.systemId].name });
     return `<li class="row clickable" data-action="select-fleet" data-id="${fl.id}">
       <canvas class="ship-ico" width="40" height="28" data-ship="${mainClass(fl)}" data-color="${s.factions[fl.owner].color}"></canvas>
       <div class="grow ellipsis"><b>${esc(fl.owner === 0 ? fl.name : T('foreignFleet'))}</b><div class="sub ellipsis">${esc(where)}</div></div>
-      <div class="row-right"><span class="sub">${G.fleetShipCount(fl)} ${T('shipsShort')}</span><span class="sub">${I('sword')}${fmt(G.fleetPower(s, fl))}</span></div></li>`;
+      <div class="row-right"><span class="sub">${count} ${T(count === 1 ? 'shipShort' : 'shipsShort')}</span><span class="sub">${I('sword')}${fmt(G.fleetPower(s, fl))}</span></div></li>`;
   }
   function mainClass(fl) { let best = null; for (const c of D.SHIP_ORDER) if (fl.ships[c] && (!best || D.SHIPS[c].size + (D.SHIPS[c].civil ? 0 : 0.5) >= D.SHIPS[best].size + (D.SHIPS[best].civil ? 0 : 0.5))) best = c; return best || 'fighter'; }
 
@@ -411,6 +580,10 @@
     const idle = own.filter(f => f.dest == null), moving = own.filter(f => f.dest != null);
     return `<div class="panel">${sideNav({ action: 'overview', label: T('tabOverview') }, sys.name)}
       <div class="panel-head"><div><h2>${esc(sys.name)}</h2><div class="sub">${starTxt} · ${T('distance')} ${fmt(nearest)} ${T('ly')}</div>${discLine(s, sys.id) ? `<div class="sub disc-line ellipsis">${I('sensors')} ${discLine(s, sys.id)}</div>` : ''}</div><button class="btn small fixed" data-action="system-view" data-id="${sys.id}" ${tip(T('svOpenTip'))}>${I('planets')} ${T('svOpen')}</button></div>
+      ${ST.StrategyMap.shortcuts(s,sys)}
+      ${ST.StrategyMap.defense() ? '<section id="df-panel"></section>' : ''}
+      ${ST.StrategyMap.economy() && planets.some(p => p.owner === 0) ? '<section id="tr-panel"></section>' : ''}
+      ${ST.StrategyMap.expansion() ? ST.Requirements.expansion(s,sys,planets) : ''}
       <p class="hint">${I('info')} ${T('starDesc_' + sys.star)}</p>
       ${storyTip(s, sys) ? `<div class="sys-story">${storyTip(s, sys)}</div>` : ''}${grdSide(s, sys)}
       <h3>${I('planets')} ${T('planets')} <span class="count">${planets.length}</span></h3>
@@ -518,7 +691,7 @@
       return items.length ? items.map(({ item, i }) => {
         acc += (item.cost.ind - item.progress) / (item.kind === 'ship' ? shipQm : 1);
         const turns = Math.max(1, Math.ceil(acc / Math.max(0.1, y.industry)));
-        return `<li class="q-item">${I(item.kind === 'building' ? item.id : item.kind === 'wonder' ? 'wonder' : item.kind === 'dig' || item.kind === 'chamber' ? 'ruin' : item.kind === 'tier' ? 'planets' : item.kind === 'project' ? PROJ_ICON[item.id] : 'fleet', 'q-ico')}<div class="grow"><div class="q-top"><b class="ellipsis">${esc(itemName(item))}</b><span class="sub">${item.wait > 0 ? `<span class="tag transit" ${tip(T('tipTransitDelay'))}>${I('fleet')} ${T('transitOnWay')}</span> ` : ''}${T('turnsLeft', { n: Math.max(turns, item.wait > 0 ? item.wait + 1 : 1) })}</span></div>
+        return `<li class="q-item" data-q-kind="${item.kind}" data-q-id="${item.id}">${I(item.kind === 'building' ? item.id : item.kind === 'wonder' ? 'wonder' : item.kind === 'dig' || item.kind === 'chamber' ? 'ruin' : item.kind === 'tier' ? 'planets' : item.kind === 'project' ? PROJ_ICON[item.id] : 'fleet', 'q-ico')}<div class="grow"><div class="q-top"><b class="ellipsis">${item.automated ? T('gvAuto') + ' · ' : ''}${esc(itemName(item))}</b><span class="sub">${item.wait > 0 ? `<span class="tag transit" ${tip(T('tipTransitDelay'))}>${I('fleet')} ${T('transitOnWay')}</span> ` : ''}${T('turnsLeft', { n: Math.max(turns, item.wait > 0 ? item.wait + 1 : 1) })}</span></div>
         ${bar(item.progress / item.cost.ind)}</div>
         ${i !== first ? `<button class="icon-btn q-up" ${G.canQueueUp(pl, i) ? tip(T('queueUpTip')) : `disabled ${tip(T('queueUpBlocked'))}`} data-action="queue-up" data-id="${pl.id}" data-idx="${i}">${I('up')}</button>` : '<span class="q-up-gap"></span>'}
         <button class="icon-btn" ${tip(T('removeTip'))} data-action="dequeue" data-id="${pl.id}" data-idx="${i}">✕</button></li>`;
@@ -529,6 +702,7 @@
     const growth = foodBal >= 0 ? Math.min((pl.pop * 0.04 + foodBal * 0.05 + 0.05) * (1 + 0.2 * G.bl(pl, 'genelab')) * (1 + G.tfx(f, 'growth') + G.perk(f, 'growth', s)), mp * 0.1, mp - pl.pop) : foodBal * 0.15;
     const sys = s.systems[pl.systemId];
     const tab = UI.planetTab || 'overview';
+    const budget = tab === 'ships' || tab === 'build' ? ST.Requirements.budget(s) : null;
     const nav = sideNav({ action: 'select-system', id: sys.id, label: sys.name }, pl.name, planetNavExtra(s, pl)) + systemStrip(s, pl) + `<div class="pt-sticky">${planetTabs(pl)}${planetStrip(s, pl, y, { foodIn, foodBal, mp, growth })}</div>`;
     const two = G.twoLanes(pl);
     const laneBlock = lane => { const r = rushBtnL(lane); return `<div class="section">${I(lane ? 'shipyard' : 'industry')}<h3>${T(two ? (lane ? 'laneYard' : 'laneBuild') : 'queue')}</h3>${two && !lane ? `<span class="sub sec-link" ${tip(T('laneTip'))}>${I('help')}</span>` : ''}</div><ul class="list queue">${laneHtml(lane)}</ul>${r ? `<div class="actions">${r}</div>` : ''}`; };
@@ -536,15 +710,15 @@
     const attn = !q.length ? `<div class="attn-banner">${I('industry')}<div class="grow"><b>${T('queueEmptyShort')}</b><div class="sub">${T('queueEmptyHint', { n: fmt(y.industry, 1) })}</div></div>${tab !== 'build' ? `<button class="btn small primary" data-action="planet-tab" data-tab="build">${T('giveOrder')}</button>` : ''}</div>` : '';
     let body;
     if (tab === 'build') {
-      body = `${attn}${issueBanner(s, pl)}${q.length ? queueBlock : ''}
-      <div class="section">${I('factory')}<h3>${T('buildings')}</h3></div>${tierStrip(s, pl)}<ul class="list buildings">${(() => { const all = D.BUILDING_ORDER.filter(b => !D.BUILDINGS[b].neutron || G.isNeutron(s, pl) || G.bl(pl, b)); const HU = ST.HomeUI; return all.filter(b => !HU || HU.buildFilter(s, pl, b)).map(b => buildingRow(s, pl, b)).join('') + (HU ? HU.lockedLine(s, pl, all) : ''); })()}</ul>
+      body = `${ST.Governor.side(s, pl)}${attn}${issueBanner(s, pl)}${q.length ? queueBlock : ''}
+      <div class="section">${I('factory')}<h3>${T('buildings')}</h3></div>${tierStrip(s, pl)}<ul class="list buildings">${(() => { const all = D.BUILDING_ORDER.filter(b => !D.BUILDINGS[b].neutron || G.isNeutron(s, pl) || G.bl(pl, b)); const HU = ST.HomeUI; return all.filter(b => b===UI.view?.guideBuilding || !HU || HU.buildFilter(s, pl, b)).map(b => buildingRow(s, pl, b, budget)).join('') + (HU ? HU.lockedLine(s, pl, all) : ''); })()}</ul>
       <div class="section">${I('planetary')}<h3>${T('projects')}</h3></div><ul class="list buildings">${(() => { const all = Object.keys(D.PROJECTS), HU = ST.HomeUI; return all.filter(id => !HU || HU.buildFilter(s, pl, id, 'project')).map(id => projectRow(s, pl, id)).join('') + (HU ? HU.lockedLine(s, pl, all, 'project') : ''); })()}</ul>
       ${wonderCard(s, pl)}`;
     } else if (tab === 'ships') {
       body = `${queueBlock}
       <div class="section">${I('shipyard')}<h3>${T('buildShips')}</h3><button class="link sec-link" data-action="ship-register" data-id="${pl.id}">${I('stats')} ${T('regTitle')}</button></div>
       ${G.bl(pl, 'shipyard') ? yardStrip(s, pl) : ''}
-      ${G.bl(pl, 'shipyard') ? `<div class="ship-grid">${D.SHIP_ORDER.filter(c => !ST.HomeUI || ST.HomeUI.buildFilter(s, pl, c, 'ship')).map(c => shipCard(s, pl, c)).join('')}${ST.HomeUI ? ST.HomeUI.lockedLine(s, pl, D.SHIP_ORDER, 'ship') : ''}</div>` : `<p class="hint">${I('info')} ${T('needShipyard')}</p><div class="actions"><button class="btn" data-action="planet-tab" data-tab="build">${I('factory')} ${T('b_shipyard')}</button></div>`}`;
+      ${G.bl(pl, 'shipyard') ? `<div class="ship-grid">${D.SHIP_ORDER.filter(c => !ST.HomeUI || ST.HomeUI.buildFilter(s, pl, c, 'ship')).map(c => shipCard(s, pl, c, budget)).join('')}${ST.HomeUI ? ST.HomeUI.lockedLine(s, pl, D.SHIP_ORDER, 'ship') : ''}</div>` : `<p class="hint">${I('info')} ${T('needShipyard')}</p><div class="actions"><button class="btn" data-action="planet-tab" data-tab="build">${I('factory')} ${T('b_shipyard')}</button></div>`}`;
     } else {
       body = `${groundCard(s, pl)}<div class="pv-wrap"><canvas class="planet-view" width="378" height="290" data-planet="${pl.id}"></canvas>
         <div class="pv-cap">${I('info')} ${T('pvHint')}</div></div>
@@ -874,7 +1048,7 @@
       const go = !pay && t && t.sysId != null && t.done == null ? `<button class="btn small" data-action="story-goto" data-id="${t.sysId}">${I('star')} ${T('tskGoto')}</button>` : '';
       const RW_ICON = r => r.startsWith('relic:') ? 'wonder' : ({ splinter: 'ruin', research: 'research', slot: 'flask' }[r] || 'star');
       const rw = def.reward.map(r => I(RW_ICON(r))).join('');
-      return taskCard({ icon: 'ruin', name: T('tsk_' + id), goalTxt: strip(T('tskN_' + id, p)), detail: `${T('tskReward')}: ${p.reward}`, cur: Math.min(a, b), goal: b || 1, reward: `<span class="tc-rwi">${rw}</span>`, rwTip: `${T('tskReward')}: ${p.reward}`, extra: pay || go, pin: 'it:' + id, cls: 'tc-chr' });
+      return taskCard({ icon: 'ruin', name: T('tsk_' + id), goalTxt: strip(T('tskN_' + id, p)) + (go && !G.inRange(s,0,s.systems[t.sysId]) ? ' · '+T('taskBeyond') : ''), detail: `${T('tskReward')}: ${p.reward}`, cur: Math.min(a, b), goal: b || 1, reward: `<span class="tc-rwi">${rw}</span>`, rwTip: `${T('tskReward')}: ${p.reward}`, extra: pay || go, pin: 'it:' + id, cls: 'tc-chr' });
     }).join('') || `<p class="sub tc-empty">${T('chrNoTasks')}</p>`;
     const rum = it.rumors.filter(r => r.done == null && !r.expired).map(r => {
       const c = IT().credibility(s, f, r), lv = c < 0.45 ? 0 : c < 0.65 ? 1 : 2, sys = s.systems[r.sysId], txt = T('rum_' + r.kind + '_' + r.src, { sys: esc(sys.name) });
@@ -1144,6 +1318,17 @@
     }
     return cards;
   }
+  function taskHistory(s) {
+    const tasks = s.ithran?.tasks;
+    if (!tasks) return '';
+    const done = IT().TASK_ORDER.filter(id => tasks[id]?.done != null).sort((a,b) => tasks[b].done - tasks[a].done);
+    if (!done.length) return '';
+    return `<details class="task-archive" open><summary>${T('taskArchive')} · ${done.length}</summary>${done.map(id => {
+      const t = tasks[id];
+      const result = t.by===0 ? T('taskOurs') : T(t.late?'taskAlready':'taskLost')+' · '+whoName(s,t.by);
+      return `<div><b>${T('tsk_'+id)}</b><span>${result}</span><small>${T('turn')} ${t.done}</small></div>`;
+    }).join('')}</details>`;
+  }
   function chronicleHtml(s) {
     const st = s.story, Y = SY(), known = st.chapters.length;
     const open = storyOpenCards(s), chr = chrSide(s, true);
@@ -1181,6 +1366,7 @@
     return `<div class="bk-story">
       <h3>${I('goal')} ${T('bkOpenStory')}<span class="count">${open.length + chr.n}</span><button class="btn small icon bk-help" ${tip(T('chrIntro'))}>${I('help')}</button></h3>
       <div class="tc-list tc-grid">${open.join('')}${chr.tasks}</div>${chr.n ? '' : open.length ? '' : `<p class="sub tc-empty">${known >= Y.CHAPTERS ? T('chrDone') : T('chrNoMission')}</p>`}
+      ${taskHistory(s)}
       ${chr.rumN ? `<h3>${I('help')} ${T('chrRumors')}<span class="count">${chr.rumN}</span></h3><div class="tc-list tc-grid">${chr.rum}</div>` : ''}
       <div class="bk-folds">
       ${sec('ch', 'ruin', T('bkChapters'), `${known} / ${Y.CHAPTERS}`, chapters)}
@@ -1628,7 +1814,7 @@
         body = who('neg') + `<div class="col-stats">${stat('sword', T('mThreatPower'), fmt(m.power || 0))}${stat('fleet', T('mThreatOwn'), `<span class="${ownPow >= (m.power || 0) ? 'pos' : 'neg'}">${fmt(ownPow)}</span>`)}${stat('drive', T('mThreatEta'), T(m.eta === 1 ? 'mThreatTurn' : 'mThreatTurns', { n: m.eta || 1 }))}${stat('fleet', T('mThreatShips'), n || '?')}</div>
           <div class="why-box warn">${I('shield')}<div><b>${T('mThreatNextTitle')}</b><p>${T('mThreatNext')}</p></div></div>`;
         m.sceneKind = String(m.eta || 1); m.sceneExtra = String(Math.max(3, Math.min(9, n || 5)));
-        go = `<button class="btn primary" data-action="moment-system" data-id="${m.sysId}">${I('star')} ${T('mThreatGo')}</button>`;
+        go = `<button class="btn primary" data-action="df-open" data-id="${m.sysId}">${I('star')} ${T('mThreatGo')}</button>`;
         break;
       }
       case 'tierup': {
@@ -1998,7 +2184,7 @@
     const q = G.queuedLevel(pl, b), cur = G.bl(pl, b);
     return `<span class="badge-plan" ${tip(T('plannedTip', { cur, n: q, name: ST.bName(b, q) }))}>${I('factory')} ${T('plannedTo', { n: q })}</span>`;
   }
-  function buildingRow(s, pl, b) {
+  function buildingRow(s, pl, b, budget) {
     const o = G.buildingOption(s, pl, b);
     const cur = G.bl(pl, b);
     const def = D.BUILDINGS[b];
@@ -2022,7 +2208,8 @@
       <div class="grow"><div class="b-top"><button class="link b-name" data-action="detail-building" data-id="${pl.id}" data-b="${b}">${ST.bName(b, cur)} ${I('info')}</button><span class="pips small">${pips}</span>${dmgT ? `<span class="dmg-badge" ${tip(T('tipDamagedOne', { n: dmgT }))}>${I('repair')} ${T('turnsN', { n: dmgT })}</span>` : ''}</div>
         <div class="sub">${T('bd_' + b)}</div>
         ${!o.maxed && o.reqOk ? `<div class="effect">${buildingEffect(s, pl, b)}</div><div class="cost">${costHtml(o.cost, s.factions[0], pl)}</div>` : ''}
-      </div><div class="b-act">${action}</div></li>`;
+      </div><div class="b-act">${action}</div>
+      ${ST.Requirements.details(s,pl,o,'building',budget)}</li>`;
   }
   const curLoad = () => (UI.colonyLoad || (UI.colonyLoad = ST.Save.getPref('colonyLoad', 'light'))) === 'full' ? 'full' : 'light';
   // Kolonieschiff: Ladung wählen (leicht = schnell, voll = mehr Siedler und Startvorrat, aber langsamer)
@@ -2052,7 +2239,7 @@
       ${blocked.length && o ? `<div class="sub warn" ${tip(T('tierWaitTip', { name: T('tierName' + t), list: blocked.map(b => T('b_' + b)).join(', ') }))}>${I('lock')} ${T(blocked.length === 1 ? 'tierWaitOne' : 'tierWait', { n: blocked.length })}</div>` : ''}${next}</div>
       ${right}</div>`;
   }
-  function shipCard(s, pl, c) {
+  function shipCard(s, pl, c, budget) {
     const o = G.shipOption(s, pl, c, c === 'colony' ? curLoad() : undefined);
     const sd = D.SHIPS[c];
     const m = G.techMult(s, 0);
@@ -2064,6 +2251,7 @@
         <div class="cost">${costHtml(o.cost, s.factions[0], pl)}${sd.troops ? `<span class="cost-pop" ${tip(T('sdTroopPop', { n: fmt(o.settlers, 1) }))}>${I('pop')} −${fmt(o.settlers, 1)}</span>` : ''}</div>${upkeepLine(s, c, true)}</div>
       <div class="b-act">${o.reqOk ? `<button class="btn small fixed" data-action="build-ship" data-id="${pl.id}" data-c="${c}" ${c === 'colony' ? `data-load="${o.load}"` : ''} ${o.affordable ? '' : 'disabled'}>${T('build')}</button>`
         : shipLock(s, pl, c, o)}</div>
+      ${ST.Requirements.details(s,pl,o,'ship',budget)}
     </div>`;
   }
 
@@ -2289,6 +2477,8 @@
         ${own ? wearRow(s, fl) : ''}
         ${G.fleetTroops(fl) ? `<div><span>${I('troops')}${T('troops')}</span><b>${G.fleetTroops(fl)}</b></div>` : ''}
         ${own && G.cargoCap(fl) ? `<div ${tip(T('tipCargo'))}><span>${I('missile')}${T('cargoMissiles')}</span><b>${fl.cargo || 0} / ${G.cargoCap(fl)}</b></div>` : ''}</div>
+      ${own && fl.ships.colony && fl.colonyTarget != null && G.isExplored(s,0,s.planets[fl.colonyTarget].systemId) &&
+        G.planetVisible(s,0,s.planets[fl.colonyTarget]) ? `<p class="hint">${T('xpPlan',{planet:esc(s.planets[fl.colonyTarget].name)})}</p>` : ''}
       ${own ? `<div class="order-card ${splitOpen ? 'splitting' : sent ? 'sent' : ''}">
         ${sent ? `<div class="sent-status ${UI.justSent === fl.id ? 'fresh' : ''}"><span class="sent-check">${I('check')}</span><div class="grow"><b>${T('orderTaken')}</b><div>${T('inTransit', { name: esc(s.systems[fl.dest].name) })}</div><div class="sub">${T('eta')} ${eta === 1 ? T('turnsOne') : T('turns', { n: eta })} · ${T('sentHint')}</div></div></div>
         <div class="order-row"><button class="btn" data-action="dest-mode" data-id="${fl.id}" ${tip(T('tipChangeDest'))}>${I('send')} ${T('changeDest')}</button>` : `<button class="btn primary big-send" data-action="dest-mode" data-id="${fl.id}" ${tip(T('tipSend'))} ${L.n ? '' : 'disabled'}>${I('send')} <span>${sendLbl}</span></button>
@@ -2297,7 +2487,9 @@
           ${fl.dest != null ? `<button class="btn" data-action="stop-fleet" data-id="${fl.id}" ${tip(T('tipStop'))}>${I('stop')} ${T('stopFleet')}</button>` : ''}
           ${canSplit && !splitOpen ? `<button class="btn" data-action="split-open" data-id="${fl.id}" ${tip(T('tipSplitOpen'))}>${I('split')} ${T('splitOpen')}</button>` : ''}
           ${splitOpen ? `<button class="btn" data-action="split" data-id="${fl.id}" ${L.n && L.rest ? '' : 'disabled'} ${tip(T('tipSplitSel'))}>${I('split')} ${T('splitOff')}</button><button class="btn" data-action="split-cancel" ${tip(T('tipSplitCancel'))}>${I('close')} ${T('cancel')}</button>` : ''}
-        </div></div>` : ''}
+        </div>
+        ${splitOpen ? '' : `<button class="btn small rt-open" data-action="route" data-id="${fl.id}" ${tip(T('rtTip'))}>${I('next')} ${T('rtTitle')}${fl.waypoints?.length ? ' · ' + fl.waypoints.length : ''}</button>`}
+        </div>` : ''}
       <div class="section">${I('fleet')}<h3>${T('ships')}</h3>${splitOpen ? `<span class="split-quick"><button class="btn small" data-action="split-fill" data-v="all">${T('selectAll')}</button><button class="btn small" data-action="split-fill" data-v="none">${T('selectNone')}</button></span>` : ''}</div><ul class="list fleet-ships">${rows}</ul>
       ${others.length ? `<div class="merge-box">${I('fleet')}<span class="grow">${others.length === 1 ? T('othersHereOne') : T('othersHere', { n: others.length })}</span><button class="btn small" data-action="merge" data-sys="${fl.systemId}" ${tip(mergeTip(s, fl.systemId))}>${I('merge')} ${T('merge')}</button></div>` : ''}
       ${own ? `${fl.systemId != null ? planetActionsForFleet(s, fl) : ''}
@@ -2331,7 +2523,7 @@
     const w = G.fleetWear(fl), m = G.maintenanceAt(s, fl), risk = G.failRisk(w);
     const cls = w >= 70 ? 'neg' : w >= 40 ? 'warn' : 'pos';
     const hint = m === 2 ? T('wearYard') : m === 1 ? T('wearRest') : T('wearAway');
-    return `<div class="kv-wide" ${tip(T('tipWear'))}><span>${I('repair')}${T('wear')}</span><b class="${cls}"><em class="wear-bar"><i style="width:${w}%"></i></em> ${w} %${risk > 0 ? ` · ${T('wearRisk', { n: Math.round(risk * 100) })}` : ''}</b><small class="sub">${hint}</small></div>`;
+    return `<div class="kv-wide" ${tip(T('tipWear'))}><span>${I('repair')}${T('wear')}</span><b class="${cls}"><em class="wear-bar"><i style="width:${w}%"></i></em> ${w} %${risk > 0 ? ` · ${T('wearRisk', { n: fmt(risk * 100, 1) })}` : ''}</b><small class="sub">${hint}</small></div>`;
   }
 
   function planetActionsForFleet(s, fl) {
@@ -2359,8 +2551,48 @@
   }
 
   // ---------- Dialoge ----------
+  // Ein Detailfenster über der Karte darf die pausierte Botschaft nicht bestätigen.
+  // Die ursprünglichen Elemente behalten Klickziele, Videostufe und Entscheidungen.
+  let savedMessage = null;
+  function resetMapVisit() {
+    // Ein versteckter Bericht gehört nur zur gerade gespielten Partie.
+    if (!savedMessage && !$('#modal-root.peek')) return;
+    savedMessage=null;
+    UI.modalCleanup=UI.vmNext=UI.vmReplace=null;
+    clearModal(true);
+  }
+  function pendingMessage() {
+    return !!(savedMessage || $('#modal-root.peek .peek-message'));
+  }
+  function saveMessage() {
+    const root=$('#modal-root');
+    if (savedMessage || !root.matches('.peek') || !root.querySelector('.peek-message')) return;
+    savedMessage={state:UI.state,nodes:[...root.childNodes],stack:UI.modalStack.splice(0),
+      cleanup:UI.modalCleanup,next:UI.vmNext,replace:UI.vmReplace};
+    UI.modalCleanup=UI.vmNext=UI.vmReplace=null;
+    root.replaceChildren();
+    root.classList.remove('open','peek');
+  }
+  function restoreMessage(root) {
+    const m=savedMessage;
+    if (!m || root.classList.contains('open')) return;
+    savedMessage=null;
+    if (!UI.state || m.state!==UI.state || UI.state.over) return;
+    UI.modalStack.splice(0,UI.modalStack.length,...m.stack);
+    UI.modalCleanup=m.cleanup; UI.vmNext=m.next; UI.vmReplace=m.replace;
+    root.replaceChildren(...m.nodes);
+    root.classList.add('open','peek');
+    updateTurnButton(); placeDock();
+  }
+  function returnToMessage() {
+    if (!pendingMessage()) return false;
+    if (savedMessage && !$('#modal-root.peek .peek-message')) closeModal();
+    if ($('#modal-root.peek')) unpeekModal();
+    return true;
+  }
   function openModal(html, cls) {
-    closeModal();
+    saveMessage();
+    clearModal(true);
     UI.modalCount = (UI.modalCount || 0) + 1;
     const root = $('#modal-root');
     root.classList.remove('peek');
@@ -2379,17 +2611,28 @@
   function peekModal() {
     const root = $('#modal-root');
     if (!root.classList.contains('open')) return;
-    if (root.querySelector('.modal.locked')) { closeModal(); return; }
+    if (root.classList.contains('peek') || root.querySelector('.modal.locked')) return;
+    const message = !!(UI.modalCleanup || root.querySelector('.vm-modal,.vb-modal,.msgs,.moment-modal'));
     root.classList.add('peek');
-    if (!root.querySelector('.peek-back')) root.insertAdjacentHTML('beforeend', `<button class="btn primary peek-back" data-action="peek-back">${I('back')} ${T('peekBack')}</button>`);
+    root.insertAdjacentHTML('beforeend', `<button class="btn primary peek-back ${message ? 'peek-message' : ''}" data-action="peek-back">${I('back')} ${T(message ? 'peekMessage' : 'peekBack')}</button>`);
+    updateTurnButton(); placeDock();
   }
-  function unpeekModal() { const root = $('#modal-root'); root.classList.remove('peek'); const b = root.querySelector('.peek-back'); b && b.remove(); }
-  function closeModal() {
+  function unpeekModal() {
+    const root = $('#modal-root');
+    root.classList.remove('peek');
+    root.querySelector('.peek-back')?.remove();
+    updateTurnButton(); placeDock();
+  }
+  function closeModal() { clearModal(false); }
+  function clearModal(replacing) {
     const root = $('#modal-root');
     if (!UI.inStack && UI.modalStack) UI.modalStack.length = 0;
+    const peek = root.classList.contains('peek');
     root.classList.remove('open', 'peek'); root.innerHTML = '';
+    if (peek) updateTurnButton();
     ST.Audio.dimMusic && ST.Audio.dimMusic(1);
     const c = UI.modalCleanup; UI.modalCleanup = null; c && c();
+    if (!replacing) restoreMessage(root);
     if (UI.state) collectCanvases();
     // Wartende Meldungen: Hat die Aktion ein eigenes Fenster geöffnet, geht es weiter, sobald es zu ist
     if (UI.seqWait.length && UI.seqAuto) setTimeout(() => { if (!$('#modal-root').classList.contains('open') && UI.seqAuto) seqRelease(); }, 0);
@@ -2407,6 +2650,7 @@
   }
   const seqGate = () => seqPromise(res => res());
   function seqPill() {
+    updateTurnButton();
     let p = $('#seq-pill');
     if (!UI.seqWait.length) { p && p.remove(); return; }
     if (!p) { document.body.insertAdjacentHTML('beforeend', `<button id="seq-pill" class="btn primary seq-pill" data-action="seq-continue">${I('mail')} ${T('seqMore')} ${I('next')}</button>`); }
@@ -2567,10 +2811,29 @@
   const reqList = req => Object.entries(req || {}).map(([k, v]) => ({ k, v }));
   // Forschungsbaum: oben laufende Forschung und Detail der gewählten Stufe, darunter der Baum mit
   // Verbindungslinien zwischen Zweigen (eine Stufe, die eine andere voraussetzt, ist per Pfeil verbunden)
-  function openResearch(sel, selN) {
+  function researchHead(intro) {
+    return `<div class="modal-head"><h2>${I('research')} ${T('researchTitle')}</h2>
+      <button class="btn small" data-action="${intro?'research-back':'close-modal'}">${T(intro?'tutToMap':'close')} ${I('close')}</button></div>`;
+  }
+  function openResearch(sel, selN, previewWork = false) {
     const s = UI.state, f = s.factions[0];
     const t = G.factionTotals(s, 0);
     ST.Tutorial && (ST.Tutorial.flags.research = true);
+    const intro=ST.Tutorial?.researchIntro();
+    if (intro && !ST.Tutorial.flags.fullResearch && f.research.current && !selN && !previewWork) {
+      const current=f.research.current;
+      const change=current!=='sensors' && G.canResearch(f,'sensors');
+      openModal(`${modalHead(T('researchTitle'),'research')}
+        ${researchStatus(s,f,t)}
+        <p class="lead">${T('tutResearchNow',{branch:T('t_'+current)})}</p>
+        ${change?`<p class="sub">${T('tutSensorOption')}</p>`:''}
+        <div class="actions">
+          <button class="btn primary" data-action="research-back">${I('back')} ${T('tutToMap')}</button>
+          ${change?`<button class="btn" data-action="set-research" data-b="sensors">${T('tutSensorSwitch')}</button>`:''}
+          <button class="link" data-action="research-full">${T('tutResearchFull')}</button>
+        </div>`, 'research-modal intro-research');
+      return;
+    }
     const oldTree = document.querySelector('#modal-root .research-modal .tree-scroll');
     const keepScroll = oldTree ? oldTree.scrollTop : (UI.researchScroll || 0);
     const keep = UI.researchUnlockKeep; UI.researchUnlockKeep = false;
@@ -2611,12 +2874,12 @@
     const view = UI.researchView || ST.Save.getPref('researchView', 'list');
     const tabs = `<div class="res-tabs">${['list', 'tree'].map(v => `<button class="res-tab ${view === v ? 'on' : ''}" data-action="research-view" data-v="${v}">${I(v === 'list' ? 'menu' : 'research')} ${T('resView_' + v)}</button>`).join('')}<button class="res-tab res-reg" data-action="ship-register" ${tip(T('regTipResearch'))}>${I('shipyard')} ${T('regTitle')}</button></div>`;
     if (view === 'list') {
-      openModal(`${modalHead(T('researchTitle'), 'research')}
-        ${researchStatus(s, f, t)}${labPanel(s, f)}${tabs}${researchList(s, f, t)}`, 'wide research-modal');
+      openModal(`${researchHead(intro)}
+        ${researchStatus(s, f, t, previewWork)}${labPanel(s, f)}${tabs}${researchList(s, f, t)}`, 'wide research-modal');
       return;
     }
-    const m = openModal(`${modalHead(T('researchTitle'), 'research')}
-      ${researchStatus(s, f, t)}${labPanel(s, f, true)}${tabs}
+    const m = openModal(`${researchHead(intro)}
+      ${researchStatus(s, f, t, previewWork)}${labPanel(s, f, true)}${tabs}
       <div class="res-body">${techDetail(s, sel, selN, t)}
       <div class="tree-scroll">${treeBar(sel, selN, fx)}<div class="tree ${fx ? 'focus' : ''}">${rows}</div></div></div>`, 'wide research-modal');
     const tree = m.querySelector('.tree-scroll');
@@ -2653,7 +2916,7 @@
       const chips = un.map(u => `<span class="unl-chip" ${tip('<b>' + unlockName(u) + '</b><br>' + unlockWhy(u))}>${unlockIcon(u)}<span>${u.kind === 'planet' ? T('planetTypePl_' + u.id) : unlockName(u)}</span>${needPips(s, u)}</span>`).join('');
       let act;
       if (cur === b) act = `<span class="act-state pos">${I('research')} ${T('researchingNow')}</span>`;
-      else if (miss.length) act = `<span class="act-state warn">${I('lock')} ${T('needsFirst', { req: miss.map(r => T('t_' + r.k) + ' ' + r.v).join(', ') })}</span>${miss.filter(r => G.canResearch(f, r.k) && cur !== r.k).slice(0, 1).map(r => `<button class="btn small" data-action="set-research" data-b="${r.k}">${T('researchThat', { b: T('t_' + r.k) })}</button>`).join('')}`;
+      else if (miss.length) act = `<span class="act-state warn">${I('lock')} ${T('needsFirst', { req: miss.map(r => T('t_' + r.k) + ' ' + G.lvl(f, r.k) + ' / ' + r.v).join(', ') })}</span>${miss.filter(r => G.canResearch(f, r.k) && cur !== r.k).slice(0, 1).map(r => `<button class="btn small" data-action="set-research" data-b="${r.k}">${T('researchThat', { b: T('t_' + r.k) })}</button>`).join('')}`;
       else act = `<button class="btn primary" data-action="set-research" data-b="${b}">${I('research')} ${T('researchBtn')}</button>`;
       return `<div class="rl-row ${cur === b ? 'active' : ''} ${miss.length ? 'blocked' : ''}" style="--bc:${BRANCH_COL[b]}">${head}
         <div class="rl-next"><div class="sub">${T('nextLevel', { n })}</div><div class="rl-gain">${T('tgain_' + b)}</div>${chips ? `<div class="rl-chips">${chips}</div>` : ''}</div>
@@ -2662,17 +2925,34 @@
     }).join('');
     return `<div class="res-list"><div class="rl-hint sub">${T('rlHint', { n: fmt(t.research, 1) })}</div>${rows}</div>`;
   }
+  function workforcePreview(s, plan) {
+    const gain = { industry: 0, ore: 0, crystal: 0 };
+    for (const { pl, alloc } of plan) {
+      const before = G.planetYield(s, pl), after = G.planetYield(s, pl, alloc);
+      for (const k in gain) gain[k] += after[k] - before[k];
+    }
+    const gains = Object.keys(gain).map(k => `${I(k)} +${fmt(gain[k], 1)} ${T(k)}`).join(' · ');
+    return `<div class="res-status">
+      <div class="grow"><b>${T(plan.length === 1 ? 'workGainOne' : 'workGain', { n: plan.length })} · ${gains}</b>
+      <span class="sub">${T('workSplit')}</span></div>
+      <button class="btn small" data-action="work-cancel">${T('cancel')}</button>
+      <button class="btn small primary" data-action="work-apply">${T('workApply')}</button></div>`;
+  }
   // Laufende Forschung, oben immer sichtbar
-  function researchStatus(s, f, t) {
+  function researchStatus(s, f, t, previewWork) {
     const cur = f.research.current;
     if (!cur) {
       const any = D.TECH_BRANCHES.some(b => G.canResearch(f, b));
-      return `<div class="res-status none">${I('info')} <span class="grow">${any ? T('noResearchPick') : T('allResearched')}</span><span class="sub">${T('rpPerTurn', { n: fmt(t.research, 1) })}</span></div>`;
+      const plan = any ? [] : G.workforcePlan(s, f);
+      if (previewWork && plan.length) return workforcePreview(s, plan);
+      const points = any || t.research > 0 ? T(any ? 'rpPerTurn' : 'rpUnused', { n: fmt(t.research, 1) }) : '';
+      return `<div class="res-status none">${I('info')} <span class="grow">${any ? T('noResearchPick') : T('allResearched')}</span><span class="sub">${points}</span>
+        ${plan.length ? `<button class="btn small" data-action="work-preview">${T('workPreview')}</button>` : ''}</div>`;
     }
     const cost = D.techCost(G.lvl(f, cur));
     const turns = Math.max(1, Math.ceil((cost - f.research.progress) / Math.max(0.1, t.research)));
     return `<div class="res-status" style="--bc:${BRANCH_COL[cur]}"><span class="tech-ico t-${cur}">${I(cur)}</span>
-      <div class="grow"><div class="sub">${T('currentResearch')}</div><b>${T('t_' + cur)} · ${T('level')} ${G.lvl(f, cur) + 1}</b>${bar(f.research.progress / cost)}</div>
+      <div class="grow"><div class="sub">${T('currentResearch')}</div><b>${T('t_' + cur)} · ${T('level')} ${G.lvl(f, cur) + 1} · ${researchPercent(f.research.progress,cost)}</b>${bar(f.research.progress / cost)}</div>
       <div class="rs-right"><b class="rs-pts">${fmt(f.research.progress)} / ${fmtPts(cost)}</b><span>${T('stillTurns', { n: turns })} · <span class="sub">${T('rpPerTurn', { n: fmt(t.research, 1) })}</span></span></div>
       <button class="btn small" data-action="tech-node" data-view="tree" data-b="${cur}" data-n="${G.lvl(f, cur) + 1}">${T('showCurrent')}</button></div>`;
   }
@@ -2907,7 +3187,59 @@
       <button class="btn small primary" data-action="answer" data-idx="${i}" data-yes="1" ${ok ? '' : `disabled ${tip(T('tooExpensive'))}`}>${T('accept')}</button>
       <button class="btn small" data-action="answer" data-idx="${i}" data-yes="0">${T('decline')}</button></div>`;
   }
-  function openDiplomacy(tab) {
+  function embassyCard(s,id) {
+    const E=ST.Embassy, until=E.truce(s,id);
+    if (until!=null) return `<div class="env-line env-clock">${I('diplomacy')}${T('envDeadline',{turn:until})}</div>`;
+    if (!E.partner(s,0,id)) return '';
+    const trade=E.trade(s,id), q=E.record(s,0,id), plan=E.offer(s,0,id);
+    const route=(act,label,sys)=>`<button class="btn small" data-action="${act}" data-id="${id}" data-sys="${sys}">${label}</button>`;
+    const tradeInfo=trade.why ? T('envTrade_'+trade.why) :
+      `${T('envTradeTo',{sys:esc(s.systems[trade.sys].name)})} · ${T('envIncome',{n:fmt(trade.income,1),turn:s.turn+trade.eta})}
+      ${route('env-trade',T('envPreview'),trade.sys)}`;
+    let survey=T('envNeed');
+    if (q) {
+      const sys=esc(s.systems[q.sys].name);
+      survey=q.status ? T('env_'+q.status,{sys,n:E.reward[q.mode]}) :
+        T('envProgress',{sys,n:q.team.filter(x=>x.done).length,total:q.team.length,turn:q.limit});
+    } else if (plan) {
+      survey=T('envInvite',{sys:esc(s.systems[plan.sys].name),n:E.reward.joint})+
+        ' '+route('env-survey',T('envPreview'),plan.sys);
+    }
+    return `<div class="env-line"><b>${I('credits')} ${T('mid_trade')}</b><div>${tradeInfo}</div></div>
+      <div class="env-line"><b>${I('sensors')} ${T('envMission')}</b><div>${survey}</div></div>`;
+  }
+  function previewEmbassy(s,b,sys,survey) {
+    if (s!==UI.state || s.over || ST.Main.turnRunning || ST.Render.R.destMode) return;
+    const E=ST.Embassy;
+    const plan=survey ? E.offer(s,0,b) : E.trade(s,b);
+    if (!plan || plan.sys!==sys) { UI.openDiplomacy('peoples',b); return; }
+    closeModal();
+    if (!survey) return ST.Tutorial.previewFlight(s,plan);
+    const draft={path:[sys],add:()=>toast(T('envFixed')),mount(panel,close) {
+      const fl=s.fleets.find(x=>x.id===plan.fleet);
+      panel.className='rt-picker env-trip';
+      panel.innerHTML=`<div class="rt-heading">${I('sensors')} ${T('envMission')}</div>
+        <div class="rt-fleet">${esc(s.systems[sys].name)}</div>
+        <p>${T('envTrip',{name:esc(s.factions[b].name),fleet:esc(fl.name),turn:s.turn+plan.eta})}</p>
+        <p class="sub">${T('envRule')}</p>
+        <button class="btn primary" data-survey="joint">${T('envJoint',{n:E.reward.joint})}</button>
+        <p class="sub">${T('envShare',{turn:s.turn+plan.otherEta})}</p>
+        <button class="btn" data-survey="solo">${T('envSolo',{n:E.reward.solo})}</button>
+        <p class="sub">${T('envAlone')}</p>
+        <button class="btn small" data-survey="back">${T('cancel')}</button>`;
+      panel.onclick=e=>{
+        const mode=e.target.closest('[data-survey]')?.dataset.survey;
+        if (!mode || ST.Render.R.routeDraft!==draft || s!==UI.state) return;
+        if (mode==='back') { close(); UI.openDiplomacy('peoples',b); return; }
+        const ok=E.launch(s,plan,mode);
+        close(); refresh();
+        toast(T(ok?'envStarted':'foChanged'),ok?'good':'warn','sensors');
+      };
+    }};
+    ST.Tutorial.previewFlight(s,plan,draft);
+  }
+
+  function openDiplomacy(tab, focus=UI.dipReply?.to) {
     const s = UI.state, me = s.factions[0];
     tab = tab || UI.dipTab || 'peoples'; UI.dipTab = tab;
     const dtabs = `<div class="tabs bk-tabs"><button class="tab bk-tab ${tab === 'peoples' ? 'on' : ''}" data-action="dip-tab" data-tab="peoples">${I('diplomacy')}<span>${T('dipPeoples')}</span></button><button class="tab bk-tab ${tab === 'intel' ? 'on' : ''}" data-action="dip-tab" data-tab="intel">${I('sensors')}<span>${T('dipIntel')}</span></button></div>`;
@@ -2918,6 +3250,8 @@
       return;
     }
     const myS = G.strength(s, 0);
+    const openContact=me.firstPend?.find(p=>p.kind==='contact' && s.factions[p.other]?.alive);
+    const resume=openContact && !pendingMessage() ? `<button class="btn small" data-action="env-resume">${I('diplomacy')} ${T('envResume',{name:esc(s.factions[openContact.other].name)})}</button>` : '';
     const props = s.proposals.map((p, i) => p.to !== 0 ? '' : ['call', 'aid', 'pact'].includes(p.type) ? (G.proposalValid(s, p) ? reqRow(s, p, i) : '') : `<div class="proposal">${face(s.factions[p.from], 54)}<div class="grow"><b>${esc(s.factions[p.from].name)}</b><div>${T('proposalFrom', { name: '', type: T('rel_' + p.type) })}</div><div class="sub">${T('propHint_' + p.type)}</div></div>
       <button class="btn small primary" data-action="answer" data-idx="${i}" data-yes="1">${T('accept')}</button>
       <button class="btn small" data-action="answer" data-idx="${i}" data-yes="0">${T('decline')}</button></div>`).join('');
@@ -2927,7 +3261,8 @@
       return `<div class="pact-line ${k.vs === 0 ? 'pact-vs' : 'pact-mine'}">${I(k.vs === 0 ? 'sword' : 'diplomacy')}<span class="grow ellipsis">${k.vs === 0 ? T('pactVsUs', { list }) : T('pactWithUs', { list, name: esc(s.factions[k.vs].name) })}</span><small ${tip(T(k.vs === 0 ? 'tipPactVs' : 'tipPactMine', { n: G.ECHO.pactTurns }))}>${T('pactLeft', { n: left })}</small></div>`;
     }).join('');
     const TRAIT_ICON = { strategy: v => ({ industrialist: 'industry', technologist: 'research', ecologist: 'food', militarist: 'sword', expansionist: 'planets' }[v] || 'star'), tactics: () => 'fleet', stance: v => ({ peaceful: 'diplomacy', isolationist: 'lock', defensive: 'shield', aggressive: 'sword', xenophobic: 'stop' }[v] || 'diplomacy') };
-    const cards = s.factions.filter(f => f.id !== 0 && f.alive && me.contacts.includes(f.id)).map(f => {
+    const cards = s.factions.filter(f => f.id !== 0 && f.alive && me.contacts.includes(f.id))
+      .sort((a,b)=>Number(b.id===focus)-Number(a.id===focus)).map(f => {
       const rel = s.diplo[0][f.id];
       const att = s.attitude[f.id][0];
       const ratio = G.knownStrength(s, 0, f.id) / Math.max(1, myS);
@@ -2938,7 +3273,7 @@
       if (rel === 'peace') btns.push(['alliance', T('propAlliance')]);
       if (rel !== 'war') btns.push(['war', T('declareWar')]);
       const planets = s.planets.filter(p => p.owner === f.id && me.explored.includes(p.systemId)).length;
-      return `<div class="dip-card" style="--c:${f.color}">
+      return `<div class="dip-card${f.id===focus?' env-focus':''}" data-people="${f.id}" style="--c:${f.color}">
         ${face(f, 92)}
         <div class="grow">
           <div class="dip-top"><b>${esc(f.name)}</b>${G.isFeud(s, 0, f.id) ? `<span class="rel rel-feud" ${tip(T('tipFeud'))}>${T('rel_feud')}</span>` : `<span class="rel rel-${rel}">${T('rel_' + rel)}</span>`}${G.pactAgainst(s, 0).some(k => k.members.includes(f.id)) ? `<span class="rel rel-pact" ${tip(T('tipPactVs', { n: G.ECHO.pactTurns }))}>${T('rel_pact')}</span>` : ''}</div>
@@ -2960,11 +3295,12 @@
           </div>
           ${UI.dipReply && UI.dipReply.to === f.id ? dipReplyHtml(s, f, UI.dipReply) : ''}
           <div class="actions">${btns.map(([t, l]) => `<button class="btn small ${t === 'war' ? 'danger' : ''}" data-action="propose" data-to="${f.id}" data-type="${t}">${l}</button>`).join('')}</div>
+          ${embassyCard(s,f.id)}
         </div></div>`;
     }).join('');
     openModal(`${modalHead(T('diplomacyTitle'), 'diplomacy')}${dtabs}<p class="lead">${T('diplomacyIntro')}</p>
       <div class="dip-bar"><p class="sub own-strat">${I('rank')} ${me.traits && me.traits.strategy ? T('yourStrategy', { s: T('tr_' + me.traits.strategy), perk: T('perk_' + me.traits.strategy), weak: T('weak_' + me.traits.strategy) }) : T('yourStrategyNone')}</p>
-      <button class="btn small" data-action="open-wartable">${I('sword')} ${T('warTable')}</button></div>${pacts}${props}
+      <button class="btn small" data-action="open-wartable">${I('sword')} ${T('warTable')}</button></div>${pacts}${props}${resume}
       ${cards ? `<div class="dip-grid">${cards}</div>` : `<p class="empty">${T('noContacts')}</p>`}`, 'wide');
   }
 
@@ -2983,7 +3319,7 @@
       <div class="actions"><button class="btn" data-action="open-diplomacy">${I('back')} ${T('diplomacyTitle')}</button></div>`, 'wide');
   }
 
-  const MSG_ICON = { msgSealGuard: 'ruin', msgSealGuardOther: 'ruin', msgSealGuardWin: 'wonder', msgSealGuardWon: 'ruin', msgSealGuardFail: 'sword', msgCharted: 'sensors', msgChartedOne: 'sensors', msgProbeFound: 'probe', msgPathDone: 'goal', msgStoryRace: 'ruin', msgSplinter: 'ruin', msgInterlude: 'ruin', msgTaskOpen: 'goal', msgTaskDone: 'goal', msgRumor: 'help', msgRumorDone: 'help', msgRumorRace: 'help', msgRumorGone: 'help', msgRelicSet: 'wonder', msgOmen: 'psi', msgContact: 'diplomacy', msgFleetArrived: 'fleet', msgProbe: 'probe', msgProjectDone: 'planetary', msgDefected: 'psi', msgPlanetDefected: 'psi', msgHiddenFound: 'sensors', msgInvented: 'research', msgInterim: 'flask', msgLicense: 'credits', msgPatentLost: 'flask', msgPlagued: 'event', msgPlagueDone: 'event', msgAnchored: 'planetary', msgTerraformed: 'planets', msgExtended: 'planetary', msgColonized: 'planets', msgInvadeWin: 'troops', msgPlanetLost: 'troops', msgInvadeFail: 'troops', msgInvadeRepelled: 'shield', msgGroundLanded: 'troops', msgGroundLandedOwn: 'troops', msgGroundReinforced: 'troops', msgGroundRound: 'troops', msgGroundCut: 'troops', msgGroundRoundDef: 'troops', msgGroundEnded: 'troops', msgBombarded: 'weapons', msgDamaged: 'repair', msgDamagedPop: 'repair', msgRaidLost: 'weapons', msgRaidWon: 'weapons', msgTierUp: 'planets', msgColonizedFull: 'planets', msgRepaired: 'repair', msgBombardDone: 'weapons', msgEliminated: 'sword', msgWarDeclared: 'sword', msgBankrupt: 'credits', msgResearchDone: 'research', msgResearchRedirect: 'lock', msgStoreFull: 'depot', msgBuilt: 'factory', msgShipBuilt: 'shipyard', msgCeasefireEnd: 'diplomacy', msgFocusUp: 'goal', msgFocusDown: 'goal', msgUnrest: 'morale', msgBattle: 'sword', msgMilestone: 'goal', msgRankUp: 'rank', msgPatMedal: 'patent', msgIntelThreat: 'sword', msgIntelColony: 'planets', msgIntelConquest: 'troops', msgIntelBattle: 'sword', msgIntelMoves: 'sensors', msgAllyJoined: 'diplomacy', msgAllyRefused: 'diplomacy', msgAllyBroke: 'diplomacy', msgAidJoined: 'diplomacy', msgPactVs: 'sword', msgPactFormed: 'sword', msgPactJoined: 'sword', msgPactJoinedVs: 'sword', msgPactEnd: 'diplomacy', msgPactEndVs: 'diplomacy' };
+  const MSG_ICON = { msgSealGuard: 'ruin', msgSealGuardOther: 'ruin', msgSealGuardWin: 'wonder', msgSealGuardWon: 'ruin', msgSealGuardFail: 'sword', msgCharted: 'sensors', msgChartedOne: 'sensors', msgProbeFound: 'probe', msgPathDone: 'goal', msgStoryRace: 'ruin', msgSplinter: 'ruin', msgInterlude: 'ruin', msgTaskOpen: 'goal', msgTaskDone: 'goal', msgRumor: 'help', msgRumorDone: 'help', msgRumorRace: 'help', msgRumorGone: 'help', msgRelicSet: 'wonder', msgOmen: 'psi', msgContact: 'diplomacy', msgFleetArrived: 'fleet', msgWaypoint: 'fleet', msgRouteStopped: 'fleet', msgProbe: 'probe', msgProjectDone: 'planetary', msgDefected: 'psi', msgPlanetDefected: 'psi', msgHiddenFound: 'sensors', msgInvented: 'research', msgInterim: 'flask', msgLicense: 'credits', msgPatentLost: 'flask', msgPlagued: 'event', msgPlagueDone: 'event', msgAnchored: 'planetary', msgTerraformed: 'planets', msgExtended: 'planetary', msgColonized: 'planets', msgInvadeWin: 'troops', msgPlanetLost: 'troops', msgInvadeFail: 'troops', msgInvadeRepelled: 'shield', msgGroundLanded: 'troops', msgGroundLandedOwn: 'troops', msgGroundReinforced: 'troops', msgGroundRound: 'troops', msgGroundCut: 'troops', msgGroundRoundDef: 'troops', msgGroundEnded: 'troops', msgBombarded: 'weapons', msgDamaged: 'repair', msgDamagedPop: 'repair', msgRaidLost: 'weapons', msgRaidWon: 'weapons', msgTierUp: 'planets', msgColonizedFull: 'planets', msgRepaired: 'repair', msgBombardDone: 'weapons', msgEliminated: 'sword', msgWarDeclared: 'sword', msgBankrupt: 'credits', msgResearchDone: 'research', msgResearchRedirect: 'lock', msgDelivered: 'depot', msgReturned: 'depot', msgStoreFull: 'depot', msgBuilt: 'factory', msgShipBuilt: 'shipyard', msgCeasefireEnd: 'diplomacy', msgFocusUp: 'goal', msgFocusDown: 'goal', msgUnrest: 'morale', msgBattle: 'sword', msgMilestone: 'goal', msgRankUp: 'rank', msgPatMedal: 'patent', msgIntelThreat: 'sword', msgIntelColony: 'planets', msgIntelConquest: 'troops', msgIntelBattle: 'sword', msgIntelMoves: 'sensors', msgAllyJoined: 'diplomacy', msgAllyRefused: 'diplomacy', msgAllyBroke: 'diplomacy', msgAidJoined: 'diplomacy', msgPactVs: 'sword', msgPactFormed: 'sword', msgPactJoined: 'sword', msgPactJoinedVs: 'sword', msgPactEnd: 'diplomacy', msgPactEndVs: 'diplomacy' };
   // Belohnung in Worten: „20 Erz, 30 Credits“
   function rewardWords(r) { return Object.entries(r || {}).filter(([, v]) => v).map(([k, v]) => `${fmt(v)} ${k === 'research' ? T('rpShort') : T(k)}`).join(', '); }
   function messageText(s, m) {
@@ -3028,6 +3364,7 @@
     if (m.story && p.self && ['msgChapter', 'msgSplinter', 'msgMissionDone', 'msgGuardianFail', 'msgChoice', 'msgTaskDone', 'msgRumorDone', 'msgRelicSet'].includes(m.key)) return T(m.key + 'Self', p);
     if (m.story && p.self) p.name = T('chrWe');
     if (m.key === 'msgTerraformed') { p.from = T('planetType_' + p.from); p.to = T('planetType_' + p.to); }
+    if (m.key==='msgIntelThreat' && m.eta===0) return T('dfOrbit',p);
     if (yardMsg) return T('msgYardBuilt', p);
     return T(+(m.params || {}).n === 1 && ST.i18n.LANGS.de[m.key + 'One'] != null ? m.key + 'One' : m.key, p);
   }
@@ -3035,7 +3372,8 @@
   function unreadCount(s) { const r = s.msgReadSeq || 0; return s.messages.filter(m => m.fid === 0 && (m.seq || 0) > r).length; }
   function msgItem(s, m, readSeq) {
     const isNew = (m.seq || 0) > readSeq;
-    const target = m.planetId != null ? `<button class="btn small" data-action="select-planet" data-id="${m.planetId}">${T('goTo')}</button>`
+    const target = m.key === 'msgIntelThreat' && m.sysId != null ? `<button class="btn small" data-action="df-open" data-id="${m.sysId}">${T('sm_defense')}</button>`
+      : m.planetId != null ? `<button class="btn small" data-action="select-planet" data-id="${m.planetId}">${T('goTo')}</button>`
       : m.sysId != null ? `<button class="btn small" data-action="goto-sys" data-id="${m.sysId}">${T('goTo')}</button>` : '';
     return `<li class="msg ${m.key} ${isNew ? 'new' : ''}"><span class="msg-ico">${I(MSG_ICON[m.key] || 'info')}</span>
       <div class="grow">${esc(messageText(s, m))}<div class="sub">${T('turn')} ${m.turn}${isNew ? ` · <span class="new-tag">${T('newTag')}</span>` : ''}</div></div>
@@ -3181,7 +3519,7 @@
     const g = D.FOCUS_ORDER.find(k => D.FOCUS[k].w[b]); if (!g) return '';
     return `<div class="why-box focus-why" style="--fc:${D.FOCUS[g].color}">${I('goal')}<div><b>${T('focCounts', { name: T('fc_' + g) })}</b><p>${T(D.FOCUS[g].w[b] === 1 ? 'focCountsTextOne' : 'focCountsText', { n: D.FOCUS[g].w[b], name: T('fc_' + g), fx: focusFxText(g, 0) })}</p></div></div>`;
   }
-  function openEmpire(tab) {
+  function openEmpire(tab, manageId, initialFilter) {
     const s = UI.state;
     tab = tab || UI.empireTab || 'fleets'; UI.empireTab = tab;
     const fleets = s.fleets.filter(f => f.owner === 0).sort((a, b) => G.fleetPower(s, b) - G.fleetPower(s, a));
@@ -3189,7 +3527,7 @@
     const totalPow = fleets.reduce((a, f) => a + G.fleetPower(s, f), 0);
     const moving = fleets.filter(f => f.dest != null).length;
     const shipsQueued = planets.reduce((a, p) => a + p.queue.filter(q => q.kind === 'ship').length, 0);
-    const idle = planets.filter(p => !p.queue.length).length;
+    const idle = planets.filter(p => !G.laneHead(p, 0)).length;
     // Drei große Reiter, jeder mit Kurzinfo: so fällt sofort auf, dass man umschalten kann
     const attn = ST.Attention.all(s).length;
     // Fünf Reiter nebeneinander: Name und Kurzinfo einzeilig, große Zahl rechts, Beschreibung im Hinweis
@@ -3204,15 +3542,15 @@
       ${(() => { const n = G.patentKeys(s, 0).length, m = G.patentMedal(n); return card('patents', 'patent', T('empPatents'), T('etabPatDesc'), n, m ? T('pm_' + m) : T('pmNone')); })()}</div>`;
     let body;
     if (tab === 'fleets') {
-      body = fleets.length ? `<table class="table emp"><thead><tr><th>${T('fleet')}</th><th>${T('ships')}</th><th>${T('empWhere')}</th><th class="num">${T('power')}</th><th></th></tr></thead><tbody>${fleets.map(fl => {
+      body = fleets.length ? `<div class="fo-bar"></div><table class="table emp fo-list"><thead><tr><th><input type="checkbox" id="fo-all" aria-label="${T('bpAll')}" ${tip(T('bpAll'))}></th><th>${T('fleet')}</th><th>${T('ships')}</th><th>${T('empWhere')}</th><th class="num">${T('speed')}</th><th class="num">${T('power')}</th><th></th></tr></thead><tbody>${fleets.map(fl => {
         const comp = D.SHIP_ORDER.filter(c => fl.ships[c]).map(c => `<span class="comp-chip" ${tip(T('s_' + c))}><canvas class="ship-ico" width="26" height="16" data-ship="${c}"></canvas>${fl.ships[c]}</span>`).join('');
         const where = fl.dest != null
-          ? `${I('next')} ${esc(s.systems[fl.dest].name)} <span class="sub">· ${T('turnsLeft', { n: G.etaTurns(s, fl, s.systems[fl.dest]) })}</span>`
+          ? `${I('next')} ${esc(s.systems[fl.dest].name)} <span class="sub">· ${T('turnsLeft', { n: G.etaTurns(s, fl, s.systems[fl.dest]) })}${fl.waypoints?.length ? ' · +' + fl.waypoints.length : ''}</span>`
           : `${I('star')} ${esc(s.systems[fl.systemId].name)}`;
-        return `<tr class="clickable" data-action="select-fleet" data-id="${fl.id}"><td><b class="ellipsis">${esc(fl.name)}</b> ${G.fleetArmed(fl) && G.fleetStars(fl) ? starsHtml(G.fleetStars(fl)) : ''}<div class="sub">${T('stance2_' + (fl.stance || 'attack'))}${G.fleetWear(fl) >= 40 ? ` · <span class="${G.fleetWear(fl) >= 70 ? 'neg' : 'warn'}">${I('repair')} ${G.fleetWear(fl)} %</span>` : ''}</div></td>
-          <td><div class="comp-chips">${comp}</div></td><td class="where">${where}</td><td class="num">${fmt(G.fleetPower(s, fl))}</td>
+        return `<tr class="clickable" data-action="select-fleet" data-id="${fl.id}"><td><input class="fo-check" type="checkbox" aria-label="${esc(fl.name)}"></td><td><input class="fo-name" type="text" maxlength="30" aria-label="${T('rename')}" value="${esc(fl.name)}" ${tip(T('rename'))}> ${G.fleetArmed(fl) && G.fleetStars(fl) ? starsHtml(G.fleetStars(fl)) : ''}<div class="sub">${T('stance2_' + (fl.stance || 'attack'))}${G.fleetWear(fl) >= 40 ? ` · <span class="${G.fleetWear(fl) >= 70 ? 'neg' : 'warn'}">${I('repair')} ${G.fleetWear(fl)} %</span>` : ''}</div></td>
+          <td><div class="comp-chips">${comp}</div></td><td class="where">${where}</td><td class="num">${fmt(G.fleetSpeed(s, fl))} ${T('ly')}</td><td class="num">${fmt(G.fleetPower(s, fl))}</td>
           <td><button class="btn small" data-action="goto-fleet" data-id="${fl.id}">${T('goTo')}</button></td></tr>`;
-      }).join('')}</tbody></table>` : `<p class="empty">${T('none')}</p>`;
+      }).join('')}</tbody></table><p class="empty fo-empty" hidden>${T('foEmpty')}</p>` : `<p class="empty">${T('none')}</p>`;
     } else if (tab === 'build') {
       body = buildMatrix(s, planets);
     } else if (tab === 'patents') {
@@ -3220,21 +3558,28 @@
     } else if (tab === 'focus') {
       body = focusPanel(s);
     } else {
-      body = `<ul class="list">${planets.map(p => {
+      body = `<div class="bp-bar"></div><div class="bp-status pos" role="status"></div><div class="bp-editor" hidden></div><div class="gv-panel" hidden></div>
+        <ul class="list bp-list">${planets.map(p => {
         const y = G.planetYield(s, p);
         let acc = 0;
         const items = p.queue.map(q => {
           acc += q.cost.ind - q.progress;
           const turns = Math.max(1, Math.ceil(acc / Math.max(0.1, y.industry)));
-          return `<span class="q-pill ${q.kind}" ${tip(T('turnsLeft', { n: turns }))}>${q.kind === 'ship' ? `<canvas class="ship-ico" width="26" height="16" data-ship="${q.id}"></canvas>` : I(q.kind === 'wonder' ? 'wonder' : q.kind === 'dig' || q.kind === 'chamber' ? 'ruin' : q.kind === 'tier' ? 'planets' : q.id)}<span>${esc(itemName(q))}</span><small>${turns} R.</small><i style="width:${q.progress / q.cost.ind * 100}%"></i></span>`;
+          return `<span class="q-pill ${q.kind}" ${tip(T('turnsLeft', { n: turns }))}>${q.kind === 'ship' ? `<canvas class="ship-ico" width="26" height="16" data-ship="${q.id}"></canvas>` : I(q.kind === 'wonder' ? 'wonder' : q.kind === 'dig' || q.kind === 'chamber' ? 'ruin' : q.kind === 'tier' ? 'planets' : q.id)}<span>${q.automated ? T('gvAuto') + ' · ' : ''}${esc(itemName(q))}</span><small>${turns} R.</small><i style="width:${q.progress / q.cost.ind * 100}%"></i></span>`;
         }).join('');
-        return `<li class="row clickable" data-action="select-planet" data-id="${p.id}"><canvas class="portrait mini" width="30" height="30" data-planet="${p.id}"></canvas>
-          <div class="emp-pl"><b class="ellipsis">${esc(p.name)}</b><div class="sub">${I('industry')}${fmt(y.industry, 1)}</div></div>
-          <div class="q-pills">${items || `<span class="q-chip warn">${I('info')} ${T('queueEmpty')}</span>`}</div></li>`;
+        return `<li class="bp-world"><label><input type="checkbox" aria-label="${esc(p.name)}" value="${p.id}"></label>
+          <div class="row clickable" data-action="select-planet" data-id="${p.id}"><canvas class="portrait mini" width="30" height="30" data-planet="${p.id}"></canvas>
+          <div class="emp-pl"><b class="ellipsis">${esc(p.name)}</b><div class="sub">${I('industry')}${fmt(y.industry, 1)} ${issueIcons(s, p, ST.Attention.of(s, p))}</div>${ST.Governor.badge(p)}</div>
+          <div class="q-pills">${items || `<span class="q-chip warn">${I('info')} ${T('queueEmpty')}</span>`}</div></div></li>`;
       }).join('')}</ul>`;
     }
     const myF = UI.state.factions[0];
     openModal(`${modalHead(T('empireTitle'), 'fleet')}${turnSummary(s)}<p class="sub own-strat">${I('rank')} ${myF.traits && myF.traits.strategy ? T('yourStrategy', { s: T('tr_' + myF.traits.strategy), perk: T('perk_' + myF.traits.strategy), weak: T('weak_' + myF.traits.strategy) }) : T('yourStrategyNone')}</p>${head}<div class="etab-body">${body}</div>`, 'wide emp-modal' + (document.querySelector('#modal-root .emp-modal') ? ' noanim' : ''));
+    if (tab === 'fleets') ST.FleetOrders.mount($('#modal-root .etab-body'), s, fleets, manageId);
+    if (tab === 'prod') {
+      ST.Tutorial?.used(s, 'production');
+      ST.Plans.mount($('#modal-root .etab-body'), s, planets, manageId, initialFilter);
+    }
     if (ST.Tutorial) { ST.Tutorial.flags.empire = true; ST.Tutorial.update(); }
   }
 
@@ -3277,7 +3622,8 @@
   // Einheitliches Aufgaben-Kärtchen: Symbol | Name und Ziel | Belohnung und Fortschritt | zwei Knopfplätze. Alle gleich hoch.
   function taskCard(o) {
     const pct = o.goal ? Math.round(100 * Math.min(1, o.cur / o.goal)) : 0;
-    const det = [o.goalTxt, o.detail].filter(Boolean).join('<br>');
+    const showGoal = o.goalTxt && !o.done;
+    const det = [showGoal ? '' : o.goalTxt, o.detail].filter(Boolean).join('<br>');
     const can = det || o.extra;
     return `<div class="tcard ${o.done ? 'done' : ''} ${can ? 'has-det' : ''} ${o.cls || ''}" ${can ? 'data-action="tc-open"' : ''}>
       <span class="tc-ico">${I(o.done ? 'check' : o.icon)}</span>
@@ -3285,6 +3631,7 @@
       <span class="tc-prog">${o.noBar ? '' : `<span class="tc-bar ${o.barCls || ''}"><i style="width:${pct}%"></i></span>`}<span class="tc-num ${o.noBar ? 'wide' : ''}">${o.num != null ? o.num : o.done ? '' : `${fmt(o.cur)}/${fmt(o.goal)}`}</span></span>
       <span class="tc-rw" ${o.rwTip ? tip(o.rwTip) : ''}>${o.reward || ''}</span>
       <span class="tc-act">${!o.done && o.pin ? pinBtn(UI.state, o.pin) : o.act || '<span class="tc-gap"></span>'}</span>
+      ${showGoal ? `<div class="tc-objective">${o.goalTxt}</div>` : ''}
       ${det || o.extra ? `<div class="tc-det sub"><span class="grow">${det}</span>${o.extra || ''}</div>` : ''}</div>`;
   }
 
@@ -3348,13 +3695,13 @@
   function sideHtml(s) {
     const f = s.factions[0];
     const council = ST.HomeUI && f.sky && s.planets[f.home] && s.planets[f.home].owner === 0 ? ST.HomeUI.tasksBook(s) : '';
-    const chr = '';
     if (!council) return `<p class="sub bk-empty">${T('bkSideEmpty')}</p>`;
-    return `<div class="bk-grid">${council ? `<div class="bk-col book-council">${council}</div>` : ''}${chr ? `<div class="bk-col">${chr}</div>` : ''}</div>`;
+    return `<div class="bk-grid bk-tasks"><div class="bk-col book-council">${council}</div></div>`;
   }
   function goalsHtml(s) {
     ST.Progress.ensure(s);
     const f = s.factions[0], rk = ST.Progress.rankInfo(s, 0);
+    const extraGoal = s.settings.goal === 'conquest' && s.settings.supremacy;
     const ladder = ST.Progress.RANKS.map((v, i) => `<div class="rank-step ${i < rk.rank ? 'done' : i === rk.rank ? 'cur' : ''}" ${tip(`<b>${T('rank_' + i)}</b><br>` + T('tipRankStep', { n: v, b: Math.round(ST.Progress.RANK_BONUS * 100 * i) }))}>
       <span class="rs-ico">${I('rank')}</span><span class="rs-name">${T('rank_' + i)}</span><span class="sub">${fmt(v)}</span></div>`).join('');
     // offene Meilensteine zuerst, erreichte danach
@@ -3362,8 +3709,10 @@
     const ms = msAll.filter(x => !x.done).concat(msAll.filter(x => x.done)).map(({ m, done, p: [cur, goal] }) =>
       taskCard({ icon: m.icon, name: T('ms_' + m.id), goalTxt: '', cur: Math.min(cur, goal), goal, done, reward: rewardHtml(m.reward), pin: 'ms:' + m.id, cls: 'tc-ms' })).join('');
     const c = ST.Path && !ST.Path.finished(f) ? ST.Path.current(s, f) : null;
-    const path = c ? `<h3>${I('next')} ${T('pathKicker')} <span class="count">${c.idx + 1} / ${c.n}</span></h3><div class="tc-list tc-grid">${taskCard({ icon: c.st.icon, name: T('ps_' + c.st.id), goalTxt: c.ready ? '' : T('pathWait'), cur: c.cur, goal: c.goal, reward: rewardHtml(c.st.reward), cls: 'tc-path' })}</div>` : '';
-    return `<div class="game-goal">${I('goal')}<div><b>${T('gameGoal')}: ${T('goal_' + (s.settings.goal || 'standard'))}</b><div class="sub">${T('goalDesc_' + (s.settings.goal || 'standard'))}${(s.settings.goal || 'standard') !== 'conquest' ? ' ' + T('goalTurnsLeft', { n: Math.max(0, s.settings.turnLimit - s.turn + 1) }) : ''}${s.settings.hidden ? ' · ' + T('hiddenPlanets') : ''} · ${T('difficulty')}: ${T(s.settings.difficulty)}</div></div></div>
+    const path = c ? `<h3>${I('next')} ${T('pathKicker')} <span class="count">${c.idx + 1} / ${c.n}</span></h3><div class="tc-list tc-grid">${taskCard({ icon: c.st.icon, name: ST.Tutorial.pathText(s,c.st.id,false), goalTxt: c.ready ? ST.Tutorial.pathText(s,c.st.id,true) : T('pathWait'), cur: c.cur, goal: c.goal, reward: rewardHtml(c.st.reward), cls: 'tc-path' })}</div>` : '';
+    return `<div class="game-goal">${I('goal')}<div><b>${T('gameGoal')}: ${T(extraGoal ? 'supremacy' : 'goal_' + (s.settings.goal || 'standard'))}</b><div class="sub">${T(extraGoal ? 'supremacyRules' : 'goalDesc_' + (s.settings.goal || 'standard'))}${(s.settings.goal || 'standard') !== 'conquest' ? ' ' + T('goalTurnsLeft', { n: Math.max(0, s.settings.turnLimit - s.turn + 1) }) : ''}${s.settings.hidden ? ' · ' + T('hiddenPlanets') : ''} · ${T('difficulty')}: ${T(s.settings.difficulty)}</div>
+      ${extraGoal ? `<div class="sub">${T('supremacyTarget', { n: s.planets.filter(p => p.owner === 0).length, need: G.supremacyTarget(s) })}</div>` : ''}
+      ${s.supremacy ? `<b class="${s.supremacy.leader === 0 ? 'pos' : 'neg'}">${esc(supremacyText(s))}</b>` : ''}</div></div>
       <div class="rank-hero">${I('rank', 'big-rank')}<div class="grow"><div class="sub">${T('yourRank')}</div><h2>${T('rank_' + rk.rank)}</h2>${bar(rk.frac, 'gold')}
         <div class="sub">${rk.next ? T('toNextRank', { a: fmt(rk.score), b: fmt(rk.next), r: T('rank_' + (rk.rank + 1)) }) : T('maxRank')}</div></div>
         <div class="rank-bonus"><b>+${Math.round(ST.Progress.RANK_BONUS * 100 * rk.rank)}&nbsp;%</b><span class="sub">${T('rankBonus')}</span></div>
@@ -3514,8 +3863,20 @@
     });
   }
 
-  function openMenu() {
+  // Unabhängig vom gespeicherten Zustand. Eine Warnung bleibt bis zum nächsten erfolgreichen Versuch.
+  const failedAuto = new WeakSet();
+  function autosave(s) {
+    const ok = ST.Save.autosave(s);
+    if (!ok && !failedAuto.has(s)) toast(T('autosaveFailed'), 'bad');
+    if (ok) failedAuto.delete(s); else failedAuto.add(s);
+    $('#btn-menu').classList.toggle('save-error', !ok);
+    return ok;
+  }
+
+  function openMenu(failedSlot) {
     const s = UI.state;
+    const problem = failedSlot ? (failedAuto.has(s) ? 'bothSavesFailed' : 'saveFailed')
+      : failedAuto.has(s) ? 'autosaveFailed' : null;
     const vol = ST.Audio.A.vol;
     const slots = ST.Save.listSlots().map(sl => `<li class="row">
       <div class="grow ellipsis"><b>${T('slot', { n: sl.slot })}</b>
@@ -3525,9 +3886,11 @@
     const volRow = (k, label) => `<div class="slider-row"><label>${I('sound')}${label}</label><input type="range" min="0" max="100" value="${Math.round(vol[k] * 100)}" data-action="volume" data-k="${k}"><span class="val">${Math.round(vol[k] * 100)}&nbsp;%</span></div>`;
     openModal(`${modalHead(T('menuTitle'), 'menu')}
       <div class="menu-cols"><div>
-        <div class="section">${I('messages')}<h3>${T('save')} / ${T('load')}</h3></div><p class="sub">${T('autosaveInfo')}</p>
+        <div class="section">${I('messages')}<h3>${T('save')} / ${T('load')}</h3></div>
+        ${problem ? `<p class="neg" role="alert">${T(problem, { n: failedSlot })}</p>
+          <button class="btn" data-action="export">${T('exportSave')}</button>` : `<p class="sub">${T('autosaveInfo')}</p>`}
         <ul class="list">${slots}</ul>
-        <div class="actions"><button class="btn" data-action="export">${T('exportSave')}</button>
+        <div class="actions">${problem ? '' : `<button class="btn" data-action="export">${T('exportSave')}</button>`}
           <label class="btn">${T('importSave')}<input type="file" accept=".json,application/json" data-action="import" hidden></label></div>
       </div><div>
         <div class="section">${I('sound')}<h3>${T('audio')}</h3></div>
@@ -3536,6 +3899,7 @@
         <label class="check"><input type="checkbox" data-action="always-auto" ${s.settings.autoCombat ? 'checked' : ''}> ${T('alwaysAuto')}</label>
         <label class="check"><input type="checkbox" data-action="tooltips" ${ST.Save.getPref('tooltips', true) ? 'checked' : ''}> ${T('showTooltips')}</label>
         <label class="check"><input type="checkbox" data-action="guide" ${ST.Save.getPref('guide', true) ? 'checked' : ''}> ${T('guidePref')}</label>
+        <label class="check"><input type="checkbox" data-action="kade-tips" ${s.tutorial && !s.tutorial.tipsOff ? 'checked' : ''}> ${T('sitTips')}</label>
         <div class="slider-row"><label>${I('messages')}${T('newsModeLbl')}</label><select data-action="news-mode">${['show', 'breaking', 'center', 'simple', 'off'].map(k => `<option value="${k}" ${newsMode() === k ? 'selected' : ''}>${T('newsMode_' + k)}</option>`).join('')}</select></div>
         <label class="check"><input type="checkbox" data-action="news-auto" ${ST.Save.getPref('newsAuto', false) ? 'checked' : ''}> ${T('newsAuto')}</label>
         <div class="slider-row"><label>${T('language')}</label><select data-action="lang">
@@ -3632,7 +3996,7 @@
     const m = openModal(`<div class="gameover finale ${win ? 'win' : 'lose'}">
       <div class="event-stage"><canvas class="scene fit ev-scene" width="760" height="230" data-scene="ev:finale" data-kind="${win ? 'win' : 'lose'}" ${home ? `data-planet="${home.id}"` : ''} data-color="${me.color}" data-cls="${biggestShip(s, 0)}"></canvas>
         <div class="event-hero"><div class="grow"><div class="sub">${I(win ? 'rank' : 'sword')} ${T('finKicker', { n: s.turn })}</div><h1>${win ? T('gameOverWin') : T('gameOverLose')}</h1></div></div></div>
-      <p class="lead">${T('reason_' + (o.reason || 'defeat'))}</p>
+      <p class="lead">${o.reason === 'supremacy' ? esc(T('reason_supremacy', { who: s.factions[o.winner].name })) : T('reason_' + (o.reason || 'defeat'))}</p>
       <h3>${T('finTimelapse')}</h3><canvas class="fin-map" width="760" height="220" ${tip(T('finReplay'))}></canvas>
       ${hl.length ? `<h3>${T('finMoments')}</h3><div class="fin-gallery">${hl.map(card).join('')}</div>` : ''}
       <div class="col-stats fin-stats">${fact('rank', T('stat_score'), `<span data-count="${score}">0</span>`, 0)}${fact('goal', T('finRank'), T('rank_' + (me.rank || 0)), 1)}${fact('planets', T('planets'), planets, 2)}${fact('sword', T('finBattles'), st.battlesWon || 0, 3)}${fact('troops', T('finConquered'), st.conquered || 0, 4)}</div>
@@ -4172,7 +4536,7 @@
     if (!known) return `<b>${T('unexplored')}</b><div class="sub">${T('star_' + sys.star)} · ${fmt(nearest)} ${T('ly')}</div><div>${T('unexploredTip')}</div>`;
     const pls = G.visiblePlanets(s, 0, sys);
     return `<b>${esc(sys.name)}</b><div class="sub">${T('star_' + sys.star)} · ${pls.length} ${T('planets')}</div>` +
-      storyTip(s, sys) + pls.map(p => `<div class="tip-row"><span>${p.owner === 0 && !p.queue.length ? '<span class="tip-attn">⚒</span> ' : ''}${p.ruin && p.ruin.stage < 3 ? '<span class="tip-ruin">◆</span> ' : ''}${esc(p.name)}</span><span class="sub">${T('planetType_' + p.type)}</span><span style="color:${p.owner != null ? s.factions[p.owner].color : '#8592ad'}">${p.owner != null ? esc(s.factions[p.owner].name) : (G.canColonize(s, 0, p) ? T('colonizable') : T('free'))}</span></div>`).join('') +
+      ST.StrategyMap.detail(s, sys.id) + storyTip(s, sys) + pls.map(p => `<div class="tip-row"><span>${p.owner === 0 && !p.queue.length ? '<span class="tip-attn">⚒</span> ' : ''}${p.ruin && p.ruin.stage < 3 ? '<span class="tip-ruin">◆</span> ' : ''}${esc(p.name)}</span><span class="sub">${T('planetType_' + p.type)}</span><span style="color:${p.owner != null ? s.factions[p.owner].color : '#8592ad'}">${p.owner != null ? esc(s.factions[p.owner].name) : (G.canColonize(s, 0, p) ? T('colonizable') : T('free'))}</span></div>`).join('') +
       `<div class="sub tip-foot">${ST.icon('planets')} ${T('svDblTip')}</div>`;
   }
 
@@ -4194,14 +4558,16 @@
   window.addEventListener('resize', () => { if (UI.state) fitTopbar(); });
 
   ST.UI = Object.assign(UI, {
-    $, esc, toast, dismissToast, msgDetail, turnSummary, reportPlan, rewardWords, replayAct, damageBox, groundCard, discoverySpecial, toggleToastHist, placeDock, renderTopbar, renderSide, refresh, openModal, closeModal, seqPromise, seqGate, seqRelease, seqClick, peekModal, unpeekModal, modalHead, openResearch, openDiplomacy,
-    openMessages, turnReport, openStats, drawChart, openMenu, openAbout, showGameOver, showNews, maybeBroadcast, showBroadcast, replayNews, newsMode, showUnlock, showInventions, showLabReport, updateLabBits, labPanel, unlockName, showWonder, showEvent, showEventResult, playEvent, showArrivals, showDiscovery, fleetPickOf: fleetPick, pickLabels, showColony, showMoment, showLore, openLore, showChapter, pickChapter, showBriefing, showActTrailer, mailFromMsgs, mailBanner, urgentGate, openComm, mailArch, mailAllRead, mailOpen, mailAtt, mailUnread, showSplinter, showInterlude, showTask, showRumorDone, showOmen, showMission, showSealGuard, showGuardianAsk, pickGuardian, showChoice, showChoiceResult, openChronicle, openBook, pinInfo, togglePin, pinBtn, taskCard, factionChip, messageText, costHtml, openGoals, showRankUp, showHonors, openEmpire, openBuildingDetail, openShipDetail, openShipRegister,
+    $, esc, sideNav, issueLabel, finalPhaseNotes, toast, dismissToast, msgDetail, turnSummary, reportPlan, rewardWords, replayAct, damageBox, groundCard, discoverySpecial, toggleToastHist, setNoticeList, placeDock, updateTurnButton, renderTopbar, renderSide, refresh, openModal, closeModal, seqPromise, seqGate, seqRelease, seqClick, peekModal, unpeekModal, resetMapVisit, returnToMessage, modalHead, openResearch, openDiplomacy,
+    canPlan, autosave, openMessages, turnReport, openStats, drawChart, openMenu, openAbout, showGameOver, showNews, maybeBroadcast, showBroadcast, replayNews, newsMode, showUnlock, showInventions, showLabReport, updateLabBits, labPanel, unlockName, showWonder, showEvent, showEventResult, playEvent, showArrivals, showDiscovery, fleetPickOf: fleetPick, pickLabels, showColony, showMoment, showLore, openLore, showChapter, pickChapter, showBriefing, showActTrailer, mailFromMsgs, mailBanner, urgentGate, openComm, mailArch, mailAllRead, mailOpen, mailAtt, mailUnread, showSplinter, showInterlude, showTask, showRumorDone, showOmen, showMission, showSealGuard, showGuardianAsk, pickGuardian, showChoice, showChoiceResult, openChronicle, openBook, pinInfo, togglePin, pinBtn, taskCard, factionChip, messageText, costHtml, openGoals, showRankUp, showHonors, openEmpire, openBuildingDetail, openShipDetail, openShipRegister,
     vmCall, vframe, replyBox, showPromoIntro, showPatentMedal, setupTooltips, mapTip, systemTipHtml, face, speciesOf, collectCanvases, tip, unreadCount, starsHtml, openWarTable, figure, voiceBox, eventFx, reqText,
   });
   // Fensterstapel: ein Fenster, das aus einem anderen geöffnet wird, legt sich darüber.
   // Escape oder ✕ schließen nur das oberste und zeigen wieder das darunterliegende.
+  UI.previewEmbassy=previewEmbassy;
   UI.modalStack = [];
   const stacked = (name, fn) => (...args) => {
+    saveMessage();
     const st = UI.modalStack, open = $('#modal-root').classList.contains('open');
     if (!open) st.length = 0;
     const idx = st.findIndex(e => e.name === name);

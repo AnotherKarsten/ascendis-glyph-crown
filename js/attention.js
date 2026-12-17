@@ -63,7 +63,7 @@
     // Stimmung
     if (pl.morale < 45) {
       const fix = queued(pl, ['beacon', 'weather', 'academy', 'arcology', 'spaceport']) ? null : pickFix(state, pl, ['spaceport', 'academy', 'weather', 'beacon', 'arcology']);
-      out.push({ id: 'morale', lvl: pl.morale < 30 ? 'crit' : 'warn', fix: fix && !fix.locked ? fix : null, n: Math.round(pl.morale) });
+      out.push({ id: 'morale', lvl: pl.morale < G.HYPNOSIS_MORALE ? 'crit' : 'warn', fix: fix && !fix.locked ? fix : null, n: Math.round(pl.morale) });
     }
     // Abwehr
     const defIds = ['battery', 'shield', 'platform'];
@@ -78,6 +78,19 @@
     for (const x of out) { if (x.fix && x.fix.locked) x.fix = null; x.icon = ICON[x.id]; }
     out.sort((a, b) => (RANK[b.lvl] - RANK[a.lvl]) || (ORDER.indexOf(a.id) - ORDER.indexOf(b.id)));
     return out;
+  }
+
+  // Jede Welt zählt nur einmal, auch wenn zur Gefahr eine leere Bauliste kommt.
+  function groupOf(issues) {
+    if (!issues.length) return null;
+    if (issues.some(x => x.lvl === 'crit')) return 'critical';
+    return issues.some(x => x.id !== 'idle') ? 'warning' : 'idleOnly';
+  }
+  function next(state, group, currentId) {
+    const rows = all(state).groups[group];
+    if (!Array.isArray(rows) || !rows.length) return null;
+    const i = rows.findIndex(row => row.pl.id === currentId);
+    return rows[(i + 1) % rows.length];
   }
 
   // Alle eigenen Planeten mit Handlungsbedarf, dringendste zuerst. Kurz zwischengespeichert, weil Karte und Leiste oft fragen.
@@ -95,11 +108,13 @@
     }
     list.sort((a, b) => b.score - a.score || b.pl.pop - a.pl.pop);
     list.byId = byId;
+    list.groups = { critical: [], warning: [], idleOnly: [] };
+    for (const row of list) list.groups[groupOf(row.issues)].push(row);
     cache = { state, turn: state.turn, list }; cacheAt = now;
     return list;
   }
   function of(state, pl) { return all(state).byId[pl.id] || []; }
   function invalidate() { cache = null; }
 
-  ST.Attention = { all, of, invalidate };
+  ST.Attention = { all, of, invalidate, groupOf, next };
 })();

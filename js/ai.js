@@ -77,8 +77,12 @@
 
     // Planeten: Arbeitsverteilung und Bauaufträge
     const sup = G.foodSupply(state, f.id);
+    const strategy = trait(f, 'strategy', '');
+    const earlyIndustry = !f.isHuman && strategy === 'industrialist' && myPlanets.length < 5;
     for (const pl of myPlanets) {
-      const base = Object.assign({}, ALLOC[STRAT_ALLOC[trait(f, 'strategy', '')] || pers] || ALLOC.human);
+      const base = Object.assign({}, ALLOC[STRAT_ALLOC[strategy] || pers] || ALLOC.human);
+      // Etablierte Welten forschen anfangs mehr. Die Nahrungsversorgung behält Vorrang.
+      if (earlyIndustry && pl.pop >= 3) { base.mine -= 0.05; base.research += 0.05; }
       const y = G.planetYield(state, pl, base);
       if (y.food + Math.max(0, sup[pl.id] || 0) < y.foodNeed * 1.05) { base.farm += 0.12; base.research = Math.max(0.03, base.research - 0.06); base.mine -= 0.06; }
       // Kleine Welten: fruchtbare bauen Nahrung an, karge Bergbauwelten graben und werden versorgt
@@ -95,6 +99,27 @@
       }
     }
 
+    // Nur freie Überschüsse nach den eigenen Bauaufträgen verlagern.
+    if (myPlanets.length > 1 && ST.Supply) ST.Supply.planAI(state, f);
+
+    // Ausgewachsene Ökologie-Welten nutzen freie Arbeitskräfte für Forschung.
+    // Erst nach der normalen Verteilung stehen die Nahrungslieferungen aller Welten fest.
+    if (!f.isHuman && strategy === 'ecologist') {
+      const deliveries = G.foodSupply(state, f.id), shift = 0.1;
+      for (const pl of myPlanets) {
+        if (pl.pop < 3 || pl.pop < G.maxPop(state, pl)) continue;
+        const next = { ...pl.alloc, farm: pl.alloc.farm - shift, research: pl.alloc.research + shift };
+        const y = G.planetYield(state, pl, next);
+        const outgoing = Math.max(0, -(deliveries[pl.id] || 0));
+        if (y.food >= y.foodNeed * 1.1 + outgoing) pl.alloc = next;
+      }
+    }
+
+    // Nach den Strategieanpassungen verteilen, damit auch die Ökologie keine Forschung zurückschiebt.
+    if (!f.isHuman) {
+      for (const { pl, alloc } of G.workforcePlan(state, f)) pl.alloc = alloc;
+    }
+
     // Gegen den Spitzenreiter verbünden: ist ein Volk (nach bekannten Planeten) weit vorn, wird es zum Hauptgegner
     const known = state.factions.filter(o => o.alive && o.id !== f.id && f.contacts.includes(o.id))
       .map(o => ({ o, n: state.planets.filter(p => p.owner === o.id && f.explored.includes(p.systemId)).length })).sort((a, b) => b.n - a.n);
@@ -105,6 +130,10 @@
       if (state.diplo[f.id][known[0].o.id] === 'peace' && G.rand(state) < 0.03 && trait(f, 'stance', '') !== 'peaceful') G.propose(state, f.id, known[0].o.id, 'war');
     }
     // Im Pakt: der gemeinsame Gegner ist der Hauptgegner
+    const leader = state.supremacy && state.supremacy.leader;
+    if (leader != null && f.contacts.includes(leader) && G.hostile(state, f.id, leader)) {
+      f.aiLeader = f.aiFocus = leader;
+    }
     const pv = G.pactVs(state, f.id);
     if (pv != null) f.aiLeader = f.aiFocus = pv;
     // Nach eigenen Kriegstaten: verärgerte Nachbarn mit Geschenken beschwichtigen, wenn die Kasse es hergibt
@@ -137,10 +166,10 @@
 
   function colonyTargets(state, f) {
     const targeted = new Set(state.fleets.filter(fl => fl.owner === f.id && fl.order && fl.order.type === 'colonize').map(fl => fl.order.planetId));
-    const list = [];
+    const list = [], reachable = G.rangeTest(state, f.id);
     for (const sid of f.explored) {
       const sys = state.systems[sid];
-      if (!G.inRange(state, f.id, sys)) continue;
+      if (!reachable(sys)) continue;
       if (state.fleets.some(fl => fl.systemId === sid && G.hostile(state, f.id, fl.owner) && G.fleetArmed(fl) && G.isVisible(state, f.id, fl))) continue;
       for (const pid of sys.planets) {
         const pl = state.planets[pid];
@@ -153,7 +182,13 @@
   // Völker, die lieber ihre Welten ausbauen als neue zu gründen
   const BUILDERS = ['industrialist', 'technologist', 'ecologist'];
   function planQueue(state, f, pl, atWar) {
-    const tryB = id => G.enqueue(state, pl, 'building', id);
+    // Vor dem ersten Aufbruch der Militär-KI darf eine freie Werft die Bauliste
+    // der Heimatwelt nicht weiter füllen. Schiffe nutzen ihre eigene Schlange.
+    const buildFull = !f.isHuman && trait(f, 'strategy', '') === 'militarist' &&
+      !f.launched && pl.id === f.home && G.twoLanes(pl) &&
+      pl.queue.filter(q => G.laneOf(pl, q) === 0).length >= 2;
+    const queueBuild = (kind, id) => !buildFull && G.enqueue(state, pl, kind, id);
+    const tryB = id => queueBuild('building', id);
     // Kolonieschiff-Ladung: große Welten schicken volle Schiffe (mehr Siedler, Startvorrat), kleine leichte
     const aiLoad = () => (pl.pop >= 8 || (trait(f, 'strategy', '') === 'expansionist' && pl.pop >= 5)) && f.ore > 160 ? 'full' : 'light';
     const tryS = id => G.enqueue(state, pl, 'ship', id, id === 'colony' ? aiLoad() : undefined);
@@ -171,7 +206,7 @@
     const wantMil = Math.round((4 + planets * 2.2 + state.turn / 8 + econ) * milBias * (atWar ? 1.3 : 0.8) * DIFF[state.settings.difficulty]);
 
     // Kammer unter der Hauptstadt: früh ausgraben (dieselben Kosten und Regeln wie für den Spieler)
-    if (pl.chamber && pl.chamber.stage < 3 && ST.Home && G.rand(state) < 0.6) { const c = ST.Home.chamberOption(state, pl); if (c && c.possible && c.affordable && G.enqueue(state, pl, 'chamber', 'chamber')) return; }
+    if (pl.chamber && pl.chamber.stage < 3 && ST.Home && G.rand(state) < 0.6) { const c = ST.Home.chamberOption(state, pl); if (c && c.possible && c.affordable && queueBuild('chamber', 'chamber')) return; }
     // Planetenausbau (gleiche Kosten und Regeln wie für den Spieler): wenn Grundbauten an der Stufengrenze stehen
     // oder die jüngste Kolonie für das nächste Kolonieschiff ausgebaut sein muss
     { const o = G.tierOption(state, pl);
@@ -181,16 +216,16 @@
         // Neigung nach Strategie: Aufbauvölker bauen früh aus, auch vor der Grenze; Expansionisten nur, wenn es sein muss
         const builder = BUILDERS.includes(strat), expander = strat === 'expansionist';
         const want = gate || (atCap && G.rand(state) < (expander ? 0.35 : 0.7)) || (builder && pl.pop >= o.pop * 1.3 && G.rand(state) < 0.3);
-        if (want && G.enqueue(state, pl, 'tier', 'tier')) { if (gate) pl.queue.unshift(pl.queue.pop()); return; }
+        if (want && queueBuild('tier', 'tier')) { if (gate) pl.queue.unshift(pl.queue.pop()); return; }
       } }
     // Ruinen ausgraben
     // Die dritte Grabung weckt einen Wächter: nur, wenn eine eigene Flotte ihn wahrscheinlich schlägt
     const sealOk = () => pl.ruin.stage < 2 || !ST.Story || !ST.Story.sealStrength || Math.max(0, ...state.fleets.filter(x => x.owner === f.id && G.fleetArmed(x)).map(x => G.fleetPower(state, x))) >= ST.Story.sealStrength(state) * 1.2;
-    if (pl.ruin && pl.ruin.stage < 3 && G.rand(state) < 0.5 && sealOk()) { const d = G.digOption(state, pl); if (d && d.possible && d.affordable && G.enqueue(state, pl, 'dig', 'dig')) return; }
+    if (pl.ruin && pl.ruin.stage < 3 && G.rand(state) < 0.5 && sealOk()) { const d = G.digOption(state, pl); if (d && d.possible && d.affordable && queueBuild('dig', 'dig')) return; }
     // Weltwunder: reiche, friedliche Planeten bauen gelegentlich eines
     if (pl.pop >= 6 && G.bl(pl, 'factory') >= 1 && (!atWar || G.rand(state) < 0.4)) {
       const w = G.wonderOption(state, pl);
-      if (w && w.possible && w.affordable && G.rand(state) < 0.25 && G.enqueue(state, pl, 'wonder', w.id)) return;
+      if (w && w.possible && w.affordable && G.rand(state) < 0.25 && queueBuild('wonder', w.id)) return;
     }
     // Heimatwelt-Epoche: vor dem Aufbruch zuerst die Grundbauten der Heimat (Rüstung nur bei echtem Mangel)
     // Fenster ins All: Sternwarte bauen, sobald sie geht
@@ -250,7 +285,7 @@
       if (countShips(state, f.id, 'freighter', true) < (pers === 'trader' ? 3 : 2) && state.factions.some(o => ['peace', 'alliance'].includes(state.diplo[f.id][o.id]))) { if (tryS('freighter')) return; }
     }
     // Projekte: Raketen, Terraforming, Erweiterung
-    const proj = id => { const o = G.projectOption(state, pl, id); return o.reqOk && o.possible && o.affordable && G.enqueue(state, pl, 'project', id); };
+    const proj = id => { const o = G.projectOption(state, pl, id); return o.reqOk && o.possible && o.affordable && queueBuild('project', id); };
     if ((atWar && pl.pop >= 4 || pl.home) && (pl.missiles || 0) < G.maxMissiles(state, pl) * (tac === 'cautious' ? 0.9 : 0.5) && G.rand(state) < 0.5 && proj('missiles')) return;
     if (pl.pop >= 3 && D.TERRAFORM[pl.type] && G.rand(state) < (strat === 'ecologist' ? 0.5 : 0.2) && proj('terraform')) return;
     if (pl.pop >= G.maxPop(state, pl) * 0.85 && G.rand(state) < (strat === 'expansionist' || strat === 'industrialist' ? 0.4 : 0.2) && proj('extend')) return;
@@ -350,6 +385,7 @@
       if (G.isFeud(state, f.id, o.id)) continue;
       // Solange der Pakt hält, keine Verhandlungen mit dem gemeinsamen Gegner
       if (G.pactAgainst(state, o.id).some(k => k.members.includes(f.id))) continue;
+      if (rel === 'war' && state.supremacy && state.supremacy.leader === o.id) continue;
       if (rel === 'war' && (theirS > myS * 1.3 || att > 10 || (st === 'peaceful' && att > -20)) && !hawk) G.propose(state, f.id, o.id, 'ceasefire');
       else if (rel === 'ceasefire' && att > (st === 'peaceful' ? -15 : -5) && st !== 'xenophobic') G.propose(state, f.id, o.id, 'peace');
       else if (rel === 'peace' && att > (st === 'isolationist' ? 70 : 40) && st !== 'xenophobic') G.propose(state, f.id, o.id, 'alliance');
@@ -362,6 +398,7 @@
   function nearest(list, p) { return list.slice().sort((a, b) => G.dist(a, p) - G.dist(b, p))[0]; }
 
   function manageFleets(state, f, atWar) {
+    ST.Embassy?.ai(state,f);
     const myFleets = state.fleets.filter(fl => fl.owner === f.id);
     const homeSys = state.systems[(state.planets[f.home] && state.planets[f.home].owner === f.id) ? state.planets[f.home].systemId : (G.ownedSystems(state, f.id)[0] || {}).id];
     const scoutTargets = new Set();
@@ -512,9 +549,11 @@
     const power = G.fleetPower(state, mainNow);
     const tacK = { cautious: 1.9, prudent: 1.55, reckless: 1.4, manic: 1.3 }[trait(f, 'tactics', f.personality === 'aggressive' ? 'reckless' : 'prudent')];
     // Angriffsziel suchen – nur mit dem, was das Volk sehen kann (keine verborgenen Flotten)
+    const challenger = state.supremacy && state.supremacy.leader !== f.id ? state.supremacy.leader : null;
     let best = null, bestScore = -Infinity, bestNeed = 0;
     for (const pl of state.planets) {
       if (!G.hostile(state, f.id, pl.owner) || !f.explored.includes(pl.systemId)) continue;
+      if (challenger != null && !G.planetVisible(state, f.id, pl)) continue;
       const sys = state.systems[pl.systemId];
       if (!G.inRange(state, f.id, sys)) continue;
       const defense = estimateDefense(state, f, pl);
@@ -523,6 +562,11 @@
       // Wert: Bevölkerung, Platz, reiche Welt, Heimatwelt; Kosten: Weg und Gegenwehr
       const value = pl.pop * 3 + G.maxPop(state, pl) + (pl.rich > 0 ? 15 : 0) + (pl.home ? 20 : 0) + (pl.wonder ? 25 : 0);
       const sc = value - G.dist(sys, homeSys) / 25 - defense / 15 + (f.aiFocus === pl.owner ? 20 : 0) + (f.aiLeader === pl.owner ? 25 : 0);
+      // Unter den erreichbaren Zielen zuerst die Serie brechen, ohne andere Paktziele aufzugeben.
+      if (challenger != null && f.aiLeader === challenger && best && (pl.owner === challenger) !== (best.owner === challenger)) {
+        if (best.owner === challenger) continue;
+        bestScore = -Infinity;
+      }
       if (sc > bestScore) { bestScore = sc; best = pl; bestNeed = G.planetTroops(state, pl) * 1.25 + 1; }
     }
     if (!best) return;

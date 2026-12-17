@@ -32,7 +32,8 @@
       if (fl.owner !== fid) continue;
       const before = snap.fleets[fl.id];
       const visNow = G.isVisible(state, 0, fl);
-      if (!visNow && !(before && before.vis)) continue;
+      // Nach Sichtverlust weder den neuen Standort noch den weiteren Kurs melden.
+      if (!visNow) continue;
       const armed = G.fleetArmed(fl);
       const power = Math.round(G.fleetPower(state, fl));
       if (!before) {
@@ -43,7 +44,7 @@
       moves++;
       const destSys = fl.dest != null ? state.systems[fl.dest] : fl.systemId != null ? state.systems[fl.systemId] : null;
       const threat = armed && destSys && mySystems.has(destSys.id) && G.hostile(state, 0, fid);
-      events.push({ type: 'move', fid, fleetId: fl.id, x1: before.x, y1: before.y, x2: fl.x, y2: fl.y, dest: destSys ? { x: destSys.x, y: destSys.y } : null,
+      events.push({ type: 'move', fid, fleetId: fl.id, x1: before.vis ? before.x : fl.x, y1: before.vis ? before.y : fl.y, x2: fl.x, y2: fl.y, dest: destSys ? { x: destSys.x, y: destSys.y } : null,
         destId: destSys ? destSys.id : null, power, armed, threat, eta: fl.dest != null ? G.etaTurns(state, fl, destSys) : 0 });
     }
     // Besiedlung und Eroberung in bekannten Systemen

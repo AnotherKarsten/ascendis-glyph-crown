@@ -264,7 +264,7 @@
     else {
       const before = m.hp;
       m.hp = Math.max(Math.round(m.max * 0.25), Math.round(m.hp * Math.min(1, left / Math.max(1, full))));
-      broadcast(state, 'msgGuardianFail', { by: fid, sys, lost, dmg: Math.round((before - m.hp) / m.max * 100), fled: b.retreated === 'A' ? 1 : 0 }, { mission: 'guardian', sysId: m.sysId, lost, reportId: report.id });
+      broadcast(state, 'msgGuardianFail', { by: fid, sys, lost, dmg: Math.round((before - m.hp) / m.max * 100), fled: report.retreated === 'A' ? 1 : 0 }, { mission: 'guardian', sysId: m.sysId, lost, reportId: report.id });
     }
     if (f.isHuman && progress) await progress({ type: 'report', report });
   }

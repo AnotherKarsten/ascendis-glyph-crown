@@ -337,7 +337,7 @@
       const box = document.createElement('div');
       box.className = 'retreat-pick';
       box.innerHTML = `<b>${ST.icon('drive')} ${T('retreatHow')}</b>
-        <p class="sub">${p.chase ? T(p.caught ? 'chaseDanger' : 'chaseSafe', { f: fmt(p.flee), c: fmt(p.chase) }) : T('chaseNone')}${p.risk > 0 ? ' · ' + T('wearRisk', { n: Math.round(p.risk * 100) }) : ''}</p>
+        <p class="sub">${p.chase ? T(p.caught ? 'chaseDanger' : 'chaseSafe', { f: fmt(p.flee), c: fmt(p.chase) }) : T('chaseNone')}${p.risk > 0 ? ' · ' + T('wearRisk', { n: fmt(p.risk * 100, 1) }) : ''}</p>
         <div class="choice-row">
           <button class="choice" data-r="all">${ST.icon('fleet')}<b>${T('retreatAll')}</b><span>${T(p.caught ? 'retreatAllCaught' : 'retreatAllSafe')}</span></button>
           <button class="choice" data-r="fast" ${p.slow && p.fast ? '' : 'disabled'}>${ST.icon('split')}<b>${T('retreatFast')}</b><span>${p.slow && p.fast ? T('retreatFastHint', { fast: p.fast, slow: p.slow }) : T('retreatFastNo')}</span></button>

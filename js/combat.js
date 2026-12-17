@@ -427,6 +427,8 @@
         .sort((x, y) => G.dist(x, sys) - G.dist(y, sys))[0];
       for (const fl of state.fleets) {
         if (fl.owner !== fid || fl.systemId !== b.sysId) continue;
+        delete fl.waypoints;
+        delete fl.colonyTarget;
         if (home) { fl.dest = home.id; fl.fromId = b.sysId; fl.order = null; }
       }
     }

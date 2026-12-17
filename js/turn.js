@@ -35,7 +35,7 @@
     me.visited = me.visited || [];
     state.lastArrivals = G.moveFleets(state, 0).map(fl => {
       const n = Object.values(fl.ships).reduce((a, b) => a + b, 0);
-      G.message(state, 0, 'msgFleetArrived', { sys: state.systems[fl.systemId].name, n }, { sysId: fl.systemId });
+      G.message(state, 0, fl.waypoints?.length ? 'msgWaypoint' : 'msgFleetArrived', { sys: state.systems[fl.systemId].name, n }, { sysId: fl.systemId });
       // Erster Besuch eines Systems: die Oberfläche feiert das als Entdeckung
       const first = !me.visited.includes(fl.systemId);
       // Reise: woher und wie lange unterwegs (Abflug in Runde depT, Ankunft in diesem Zug)
@@ -71,7 +71,10 @@
 
     // 3. Bodenkämpfe, dann Wirtschaft, Forschung, Wachstum
     G.groundTick(state);
+    // Erst nach allen Spielerbefehlen und Besitzwechseln, vor der Produktion.
+    ST.Governor.run(state);
     G.processEconomy(state);
+    ST.Embassy?.tick(state);
     if (ST.Story) ST.Story.tick(state);
     if (ST.Ithran) ST.Ithran.tick(state);
     if (ST.Home) ST.Home.tick(state);
@@ -81,6 +84,7 @@
     if (ST.Firsts) { ST.Firsts.settle(state); ST.Firsts.tick(state); }
     if (ST.Events) ST.Events.roll(state);
     for (const f of state.factions) if (f.alive) G.updateExploration(state, f);
+    G.continueRoutes(state);
     G.flushDiscoveries(state);
     G.recordHistory(state);
     if (ST.Progress) state.pendingEvents = (state.pendingEvents || []).concat(ST.Progress.check(state));

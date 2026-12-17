@@ -21,9 +21,13 @@ Du übernimmst eine Heimatwelt, deren Schiffe das eigene Sonnensystem längst be
 
 Bei wichtigen Entscheidungen siehst du auf einen Blick, was sie voraussichtlich kosten und bringen, sodass du selbst abwägen kannst. Besondere Momente wie die erste Kolonie, ein vollendetes Weltwunder oder ein entschlüsseltes Kapitel bekommen eine eigene, animierte Szene, während der Alltag in kurzen Meldungen vorbeizieht. Raumschlachten kannst du automatisch ablaufen lassen oder selbst führen, mit Aufstellung, Schlachtbefehlen und dem rechtzeitigen Rückzug. Musik und Klang entstehen während des Spiels und folgen dem, was gerade geschieht. Die anderen Völker spielen dabei nach denselben Regeln wie du; auf den Stufen „Schwer“ und „Brutal“ erhalten sie höhere Erträge, und das Menü sagt dir das auch offen.
 
+Du kannst Kolonien, Transporte und Verteidigung direkt auf der Sternenkarte planen. Für große Reiche gibt es Bauvorlagen. Mit der freiwilligen Planetenautomatik bestimmst du eine gemeinsame Reserve für Erz und Kristalle. Ein manueller Eingriff in die Bauliste pausiert die Automatik auf dem betroffenen Planeten.
+
 ## Spielen
 
-Am einfachsten startest du das Spiel über den Link oben, ohne Anmeldung und ohne Installation. Wer lieber offline spielt, wählt oben auf dieser Seite **Code → Download ZIP**, entpackt die Datei und öffnet `index.html` per Doppelklick. Das Spiel ist mit aktuellen Versionen von Chrome, Edge und Firefox getestet, und die Sprache lässt sich im Hauptmenü zwischen Deutsch und Englisch umstellen.
+[Direkt spielen](https://anotherkarsten.github.io/ascendis-glyph-crown/) oder [Version 1.8.0 als ZIP herunterladen](https://github.com/AnotherKarsten/ascendis-glyph-crown/releases/download/v1.8.0/ascendis-glyph-crown-v1.8.0.zip). Entpacke die ZIP-Datei und öffne `index.html` per Doppelklick. Die Sprache kannst du im Hauptmenü zwischen Deutsch und Englisch wechseln.
+
+Für die fünf Szenen der **Nachtpatrouille** aktiviere beim neuen Spiel **Mit Prolog starten**. Wähle im Trümmergürtel, wie du Kade hilfst. Der Kurzstart lässt sich unabhängig davon einschalten. Er führt dich durch die ersten Schritte auf der Heimatwelt.
 
 ## Spielstände
 
@@ -39,12 +43,14 @@ Mit **Exportieren** im Spielmenü erhältst du eine Datei, die du als Sicherung 
 | System, Planet oder Flotte wählen | Linksklick |
 | System groß ansehen | Doppelklick |
 | Flotte losschicken | Rechtsklick auf ein System |
+| Flugroute planen | Flotte auswählen → Wegpunkte → Sterne in Reihenfolge anklicken → Route starten |
+| Geplante Route verwerfen | Route löschen |
 | Zug beenden | Enter |
 | Forschung, Diplomatie, Nachrichten, Statistik | F, D, N, S |
 | Heimatwelt, Imperium | H, I |
 | Menü, Fenster schließen | Esc |
 
-Fährst du mit der Maus über einen Wert, erklärt dir das Spiel, wie er zustande kommt. In den ersten Runden steht dir Admiralin Kade zur Seite; wer das Spiel schon kennt, kann diese Begleitung beim Start abwählen.
+Fährst du mit der Maus über einen Wert, erklärt dir das Spiel, wie er zustande kommt. In den ersten Runden steht dir Admiralin Kade zur Seite. Wer das Spiel schon kennt, kann diese Begleitung beim Start abwählen.
 
 ## Datenschutz
 
@@ -87,9 +93,13 @@ Scattered across the map are more stones like the one from that first night. Pie
 
 For important decisions you can see at a glance what they are likely to cost and bring, so you can weigh them up yourself. Special moments such as your first colony, a completed wonder or a deciphered chapter get an animated scene of their own, while everyday news passes by in short messages. You can let space battles resolve on their own or command them yourself, with formations, battle orders and a timely retreat. Music and sound are created as you play and follow whatever is happening. The other peoples play by the same rules you do; on Hard and Brutal they receive higher yields, and the menu tells you so openly.
 
+You can plan colonies, transport and defence directly on the star map. Construction templates help you manage large empires. Optional planet automation lets you set shared reserves of ore and crystals. Editing a build queue by hand pauses automation on that planet.
+
 ## Playing
 
-The easiest way to start is the link above, with no sign-up and nothing to install. If you prefer to play offline, choose **Code → Download ZIP** at the top of this page, unzip the file and double-click `index.html`. The game is tested with current versions of Chrome, Edge and Firefox, and you can switch between German and English in the main menu.
+[Play online](https://anotherkarsten.github.io/ascendis-glyph-crown/) or [download version 1.8.0 as a ZIP file](https://github.com/AnotherKarsten/ascendis-glyph-crown/releases/download/v1.8.0/ascendis-glyph-crown-v1.8.0.zip). Extract the archive and double-click `index.html`. You can switch between German and English in the main menu.
+
+To play the five scenes of **Night Patrol**, select **Start with prologue** when starting a new game. In the debris belt, choose how to help Kade. You can enable the quick start separately. It guides you through your first steps on the homeworld.
 
 ## Saved games
 
@@ -105,6 +115,8 @@ The game saves automatically after every turn, and the menu offers ten additiona
 | Select system, planet or fleet | Left click |
 | View a system up close | Double click |
 | Send a fleet | Right click on a system |
+| Plan a flight path | Select a fleet → Waypoints → Click stars in order → Start route |
+| Discard a planned route | Clear route |
 | End turn | Enter |
 | Research, diplomacy, messages, statistics | F, D, N, S |
 | Homeworld, empire | H, I |

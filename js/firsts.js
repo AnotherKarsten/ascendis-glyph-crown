@@ -24,8 +24,14 @@
     return null;
   }
 
-  // Beide Antworten mit ihren Folgen (sichtbar beziffert); can: ob sie gerade geht
+  // Die Wahl darf weder eine Zahlung noch eine Umleitung erzwingen.
   function options(state, f, p) {
+    const rows = choices(state, f, p);
+    if (p.kind === 'wear' || p.kind === 'contact')
+      rows.push({ opt: 'c', can: true, fx: [['=', 'fsUnchanged']] });
+    return rows;
+  }
+  function choices(state, f, p) {
     const k = p.kind;
     if (k === 'trade') return [
       { opt: 'a', can: f.credits >= N.tradeCost, fx: [['-', 'credits', N.tradeCost], ['+', 'fsTrade', Math.round(N.tradeFx * 100)]] },
@@ -34,17 +40,20 @@
       { opt: 'a', can: f.credits >= N.patentCost, fx: [['-', 'credits', N.patentCost], ['+', 'fsLab', Math.round(N.patentProg * 100)]] },
       { opt: 'b', can: true, fx: [['+', 'credits', N.patentCash]] }];
     if (k === 'wear') {
-      const fl = state.fleets.find(x => x.id === p.fleet), y = fl && fl.systemId != null ? nearestYard(state, f, fl.systemId) : null;
+      const fl = state.fleets.find(x => x.id === p.fleet && x.owner === f.id);
+      const y = fl && fl.systemId != null ? nearestYard(state, f, fl.systemId) : null;
       const eta = fl && y ? G.etaTurns(state, fl, y) : null;
       return [
-        { opt: 'a', can: !!(fl && y && fl.systemId != null), fx: y ? [['=', 'fsYard', y.name], ['+', 'fsYardFix', 40], ['-', eta === 1 ? 'fsEta1' : 'fsEta', eta || 0]] : [['=', 'fsNoYard']] },
-        { opt: 'b', can: !!fl && f.ore >= N.fieldOre, fx: [['-', 'ore', N.fieldOre], ['+', 'fsFieldFix', N.fieldFix], ['=', 'fsStays']] }];
+        { opt: 'a', can: !!(fl && y && fl.systemId != null), fx: y ? [['=', 'fsYard', y.name], ['=', 'fsYardFix', 40], ['-', eta === 1 ? 'fsEta1' : 'fsEta', eta || 0]] : [['=', fl && fl.systemId == null ? 'fsInFlight' : 'fsNoYard']] },
+        { opt: 'b', can: !!fl && f.ore >= N.fieldOre, fx: [['-', 'ore', N.fieldOre], ['=', 'fsFieldFix', N.fieldFix], ['=', 'fsStays']] }];
     }
     if (k === 'contact') {
+      if (!state.factions[p.other]?.alive) return [];
       const n = enemyWorlds(state, f, p.other).length;
       return [
         { opt: 'a', can: f.credits >= N.giftCost, fx: [['-', 'credits', N.giftCost], ['+', 'fsAtt', N.giftAtt]] },
-        { opt: 'b', can: f.credits >= N.spyCost, fx: [['-', 'credits', N.spyCost], n ? ['+', 'fsSpy', n] : ['=', 'fsSpyNone']] }];
+        { opt: 'b', can: n>0 && f.credits >= N.spyCost, known: !n,
+          fx: n ? [['-', 'credits', N.spyCost], ['+', 'fsSpy', n]] : [['=', 'fsSpyNone']] }];
     }
     return [];
   }
@@ -52,6 +61,7 @@
   // Wahl anwenden; liefert die Folgen für die Anzeige
   function apply(state, f, p, opt) {
     const o = options(state, f, p).find(x => x.opt === opt); if (!o || !o.can) return null;
+    if (opt === 'c') { p.pick = opt; return o.fx; }
     const k = p.kind;
     if (k === 'trade') { if (opt === 'a') { f.credits -= N.tradeCost; f.homePerk = Object.assign({}, f.homePerk, { trade: ((f.homePerk && f.homePerk.trade) || 0) + N.tradeFx }); } else f.credits += N.tradeCash; }
     if (k === 'patent') {
@@ -65,7 +75,7 @@
     }
     if (k === 'contact') {
       if (opt === 'a') { f.credits -= N.giftCost; G.adjustAttitude(state, p.other, f.id, N.giftAtt); }
-      else { f.credits -= N.spyCost; for (const id of enemyWorlds(state, f, p.other)) G.chart(state, f, id, 'spy', state.factions[p.other].name); }
+      else { f.credits -= N.spyCost; p.systems=enemyWorlds(state,f,p.other); for (const id of p.systems) G.chart(state, f, id, 'spy', state.factions[p.other].name); }
     }
     p.pick = opt;
     return o.fx;
@@ -79,6 +89,8 @@
     else if (p.kind === 'patent') want = strat === 'technologist' || f.credits >= 200 ? 'a' : 'b';
     else if (p.kind === 'wear') { const fl = state.fleets.find(x => x.id === p.fleet); want = fl && fl.dest == null ? 'a' : 'b'; }
     else want = ['aggressive', 'xenophobic'].includes(f.traits && f.traits.stance) ? 'b' : 'a';
+    // Kein teureres Geschenk als Ersatz für eine Aufklärung ohne neue Erkenntnisse.
+    if (p.kind === 'contact' && want === 'b' && !ok('b')) return 'c';
     return ok(want) ? want : ok(want === 'a' ? 'b' : 'a') ? (want === 'a' ? 'b' : 'a') : null;
   }
 
@@ -97,10 +109,16 @@
       }
     }
   }
-  // Offene Wahl des Spielers, die zu lange liegt (z. B. Simulation), entscheidet die KI-Regel
+  // Ein unbeantworteter Erstkontakt darf nie Geld des Spielers ausgeben.
   function settle(state) {
     const f = state.factions[0]; if (!f || !f.firstPend) return;
-    f.firstPend = f.firstPend.filter(p => { if (state.turn - p.turn < 2) return true; const o = aiPick(state, f, p); if (o) apply(state, f, p, o); return false; });
+    f.firstPend = f.firstPend.filter(p => {
+      if (p.kind==='contact' && !state.factions[p.other]?.alive) return false;
+      if (state.turn-p.turn<2) return true;
+      const o=p.kind==='contact' && f.isHuman ? 'c' : aiPick(state,f,p);
+      if (o) apply(state,f,p,o);
+      return false;
+    });
   }
 
   ST.Firsts = { KINDS, N, tick, settle, options, apply, aiPick, detect, nearestYard };

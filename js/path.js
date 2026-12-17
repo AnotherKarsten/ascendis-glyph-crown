@@ -93,5 +93,77 @@
     }
   }
 
-  ST.Path = { STEPS, ensure, current, check, tick, finished, need, lagging, lagTrack, LAG };
+  // Vorschläge für die Anzeige. Keine Befehle, keine Einblicke in verborgene Systeme.
+  function scoutTrip(s, f) {
+    if (f.contacts.length || !H().windowOpen(f)) return null;
+    const scouts = s.fleets.filter(fl => fl.owner === f.id && fl.systemId != null && fl.dest == null &&
+      !fl.order && !fl.waypoints?.length && fl.ships.scout && G.fleetShipCount(fl) === fl.ships.scout);
+    if (!scouts.length) return null;
+    const known = new Set(f.explored), sky = H().skySet(s, f.id);
+    const stars = s.systems.filter(y => !sky || sky.has(y.id));
+    const radius = G.chartRadius(G.sensorRange(s, f.id), { scout: true });
+    const busy = new Set(), danger = new Set();
+    for (const fl of s.fleets) {
+      if (fl.owner === f.id) {
+        if (fl.dest != null) busy.add(fl.dest);
+        for (const id of fl.waypoints || []) busy.add(id);
+      } else if (G.hostile(s, f.id, fl.owner) && G.fleetArmed(fl) && G.isVisible(s, f.id, fl)) {
+        danger.add(fl.dest ?? fl.systemId);
+      }
+    }
+    const unknown = stars.filter(y => !known.has(y.id) && !busy.has(y.id));
+    if (!unknown.length) return null;
+    const reach = G.rangeTest(s, f.id);
+    let best = null;
+    for (const z of stars) {
+      if (!reach(z) || danger.has(z.id) || busy.has(z.id)) continue;
+      if (known.has(z.id) && z.planets.some(i => G.planetVisible(s,f.id,s.planets[i]) &&
+          G.hostile(s, f.id, s.planets[i].owner))) continue;
+      const n = unknown.filter(y => G.dist(y,z) <= radius).length;
+      if (!n) continue;
+      for (const fl of scouts) {
+        if (fl.systemId === z.id) continue;
+        const eta = G.etaTurns(s,fl,z);
+        if (!best || eta < best.eta || (eta === best.eta && n > best.n))
+          best = { kind: 'flight', fleet: fl.id, sys: z.id, eta, n };
+      }
+    }
+    return best;
+  }
+
+  function choices(s, load = 'light') {
+    const f = s.factions[0], out = [];
+    if (!f.alive || s.over || owned(s,f) < 2) return out;
+    const trip = scoutTrip(s,f);
+    if (trip) out.push(trip);
+    const wait = H().colonyWait(s,f);
+    let growth;
+    if (wait?.why === 'grow') {
+      const p = s.planets[f.lastColony], o = G.tierOption(s,p);
+      const status = o.queued ? 'queued' : !o.popOk ? 'population' : !o.affordable ? 'cost' : 'ready';
+      growth = { kind:'expand', status, planet:p.id, pop:p.pop, need:o.pop };
+      if (status === 'ready') out.push(growth);
+    } else if (!wait && !hasColonyShip(s,f) && !s.planets.some(p => p.owner===0 && p.queue.some(q => q.kind==='ship' && q.id==='colony'))) {
+      const port = s.planets.find(p => {
+        if (p.owner !== 0 || !G.bl(p,'spaceport')) return false;
+        const o = G.shipOption(s,p,'colony',load);
+        return o.reqOk && o.affordable;
+      });
+      if (port) out.push({kind:'expand',status:'ship',planet:port.id});
+    }
+    for (const id of ST.Ithran.openTasks(s)) {
+      if (ST.Ithran.TASKS[id].kind !== 'research') continue;
+      const need = ST.Ithran.needOf(s,id);
+      const available = b => G.lvl(f,b) < need[b] && G.canResearch(f,b);
+      const b = Object.keys(need).find(k => k === f.research.current && available(k)) ||
+        Object.keys(need).find(available);
+      if (!b) continue;
+      out.push({kind:'research', task:id, b, level:G.lvl(f,b), need:need[b], active:f.research.current===b});
+      break;
+    }
+    if (growth && growth.status !== 'ready') out.push(growth);
+    return out;
+  }
+
+  ST.Path = { choices, STEPS, ensure, current, check, tick, finished, need, lagging, lagTrack, LAG };
 })();
