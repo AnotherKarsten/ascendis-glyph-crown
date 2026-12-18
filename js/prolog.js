@@ -59,7 +59,11 @@
     P.belt = 18 + Math.max(0, planets.length - 1) * 11 + 30;
     if (!P.on) return;
     update(dt);
-    if (P.screen && !P.screen.hidden) return;
+    if(P.departing){
+      const h=homeLocal(), map=ctx.canvas.getBoundingClientRect();
+      P.match={x:map.left+p.x+h.x*sz,y:map.top+p.y+h.y*sz,r:(2.2+P.planet.size*.75)*sz};
+    }
+    if(P.scene!=='map')return;
     const S = (x, y) => ({ x: p.x + x * sz, y: p.y + y * sz });
     // Trümmergürtel: viele Brocken auf einem breiten Ring, langsam kreisend
     const rnd = Rn().mulberry(4711);
@@ -144,7 +148,7 @@
   }
 
   // Ein Dialogschritt kann mehrere kurze Antworten enthalten. Zeilennummern entsprechen den beiden Sprachfassungen.
-  const speakers = 'FDFFDFKDK-KDKKDK--DKDKDKXKXKDKDKDDKDKDKDKDDKDSDSS--KFDFDFDFDFFDFFDFDDVDVVKSDSSVKDK-D-VVSDSDVDKDKKDK-KDKD';
+  const speakers = 'FDFFDFKDK-KDKKDK--DKDKDKXKXKDKDKDDKDKDKDKDDKDSDSS--KFDFDFDFDFFDFFDFDDVDVVKSDSSVKDK-D-VVSDSDVDKDKKDK-KDKD' + 'DSSSSVD';
   const names = { F:'npFather', D:'npYou', K:'proKade', S:'cnName', V:'varoName', X:'npUnknown' };
   const line = i => T('np'+i, {planet:P.planet.name});
   // Eigenes Visier statt eines vorgegebenen Gesichts. Der fremde Sender bleibt anonym.
@@ -163,13 +167,18 @@
       '<div class="np-stage"><canvas width="1360" height="640" aria-hidden="true"></canvas></div>'+
       '<div class="pro-cap"><small></small><b></b></div><button class="btn pro-skip">'+T('proSkip')+'</button>'+
       '<button class="pro-goal" hidden><span class="pro-goal-ico">'+I('goal')+'</span><span><b></b><small></small></span></button>'+
-      '<section class="np-card" hidden><div class="np-content" aria-live="polite"></div><div class="np-buttons"></div></section>'+
+      '<section class="np-card" hidden><div class="np-content" aria-live="polite"></div><div class="np-nav"><button type="button" class="btn small np-auto" aria-pressed="true">'+T('npAuto')+'</button><div class="np-buttons"></div></div></section>'+
       '<div class="pro-title" hidden></div>';
     document.body.append(el);
     P.screen=el.querySelector('.np-stage');
     P.card=el.querySelector('.np-card');
     P.buttons=el.querySelector('.np-buttons');
     P.goal=el.querySelector('.pro-goal');
+    P.auto=!P.still;
+    const auto=P.mode=el.querySelector('.np-auto');
+    const sync=()=>{ auto.setAttribute('aria-pressed',String(P.auto));el.classList.toggle('np-autoplay',P.auto); };
+    sync();
+    auto.onclick=()=>{P.auto=!P.auto;sync();auto.blur();};
     const click=el.querySelector('.pro-click');
     const hit=e=>{
       const r=document.getElementById('map').getBoundingClientRect();
@@ -181,19 +190,39 @@
     P.key=e=>{
       if (!P.on || e.repeat || !['Enter',' '].includes(e.key) || el.contains(e.target) && e.target.tagName==='BUTTON') return;
       e.preventDefault();
-      if (P.want) P.goal.click();
+      if (P.want && !P.goal.disabled) P.goal.click();
       else if (!P.card.hidden && P.buttons.childElementCount===1) P.buttons.firstElementChild.click();
     };
     window.addEventListener('keydown',P.key);
-    const ctx=P.screen.firstElementChild.getContext('2d');
+    const cv=P.screen.firstElementChild, ctx=cv.getContext('2d');
     ctx.scale(2,2);
-    let last=-1;
-    const frame=now=>{
-      if (!P.on || P.el!==el) return;
-      if (!P.screen.hidden && P.scene && now-last>=32) {
+    const prev=P.prev=document.createElement('canvas');
+    prev.width=cv.width;prev.height=cv.height;
+    let last=-1,previous=performance.now();
+    P.clock=previous;
+    const frame=stamp=>{
+      if(!P.on || P.el!==el)return;
+      // Dialog und Film teilen die sichtbare Spielzeit. Keine nachgeholten Sätze
+      // bei einem Tabwechsel oder einem langsamen Bild.
+      const dt=document.hidden?0:Math.min(120,Math.max(0,stamp-previous));
+      previous=stamp;
+      const now=P.clock+=dt;
+      P.speaking?.(dt);
+      if(P.waiting && now>=P.waiting.until){
+        const done=P.waiting.done;
+        P.waiting=null;
+        done();
+      }
+      if(P.scene && P.scene!=='map' && !P.departing && now-last>=22){
         last=now;
-        try { ST.Patrol.draw(ctx,P,now/1000); }
-        catch(e) { console.error(e); P.abort(); return; }
+        try{
+          ST.Patrol.draw(ctx,P,now/1000);
+          const blend=1-(now/1000-P.since)/P.dissolve;
+          if(blend>0 && P.dissolve){
+            ctx.save();ctx.globalAlpha=Math.min(1,blend*blend*(3-2*blend));
+            ctx.drawImage(prev,0,0,680,320);ctx.restore();
+          }
+        } catch(e){ console.error(e); P.abort();return; }
       }
       P.raf=requestAnimationFrame(frame);
     };
@@ -201,44 +230,78 @@
   }
   function scene(id, act, place) {
     if (act) P.act=act;
-    const now=performance.now()/1000;
-    if (id!==P.scene) P.since=now;
+    const now=P.clock/1000;
+    if(id!==P.scene){
+      const cut= !P.scene || id==='map' || P.scene==='map' || P.still;
+      P.dissolve=cut?0.001:['hit','gap','loop','place','crowned','rise','reply','greet'].includes(id)?.16:.72;
+      if(!cut)P.prev.getContext('2d').drawImage(P.screen.firstElementChild,0,0);
+      P.since=now;
+    }
     P.scene=id;
-    P.screen.hidden=id==='map';
     P.el.dataset.scene=id;
     P.el.querySelector('.pro-cap small').textContent=T('proTitle')+'   ·   '+P.act+' / 5';
     P.el.querySelector('.pro-cap b').textContent=T(place || 'npAct'+P.act,{planet:P.planet.name});
   }
-  function page(start,end=start,action='proNext') {
-    const rows=[];
-    for(let i=start;i<=end;i++){
-      const k=speakers[i];
-      const side=k==='D'?' np-mine':'';
-      rows.push('<div class="np-row np-'+k+side+'"><div class="np-portrait" aria-hidden="true">'+portrait(k,i===end)+
-        '</div><div class="np-speech"><b>'+T(names[k])+'</b><span>'+esc(line(i))+'</span></div></div>');
-    }
-    return promptPage(start,rows.join(''),action);
+  // Ein Klick schaltet genau eine Zeile weiter. Aktionen dürfen dabei zu Ende spielen.
+  const readingTime=words=>Math.max(3300,1250+words.trim().split(/\s+/).length*440+(words.match(/[.…?!]/g)||[]).length*285);
+  const minimumShot={0:2100,2:2450,6:1600,8:1100,18:950,19:2650,26:950,31:1400,36:1650,
+    37:2350,42:2150,61:1750,62:1800,63:1650,69:2050,71:1650,72:2700,77:2400,90:1250,91:2800,92:1700,104:1700,105:4600,106:4600,107:3500,108:3100,109:3000,110:2400,npLast:5100};
+  function timer(dt,duration){
+    if(!P.auto)return false;
+    P.reading+=dt;
+    P.el.style.setProperty('--reading',Math.min(1,P.reading/duration));
+    return P.reading>=duration;
   }
-  function promptPage(id,body,action) {
+  async function page(start,end=start,action='proNext') {
+    for(let i=start;i<=end;i++){
+      const k=speakers[i], words=line(i), side=k==='D'?' np-mine':'';
+      const body='<div class="np-row np-'+k+side+'"><div class="np-portrait" aria-hidden="true">'+portrait(k,true)+
+        '</div><div class="np-speech"><b>'+T(names[k])+'</b><span>'+esc(words)+'</span></div></div>';
+      const result=await promptPage(i,body,i===end?action:'proNext',readingTime(words));
+      if(i===end)return result;
+    }
+  }
+  function promptPage(id,body,action,duration=0) {
     const content=P.card.querySelector('.np-content');
     content.innerHTML=body;
     content.scrollTop=0;
     P.el.dataset.page=id;
     P.card.hidden=false;
-    P.card.classList.toggle('np-short',id==='npChild'||id==='npBlink'||id==='npLast');
+    P.card.classList.toggle('np-short',typeof id==='string');
     UI().faces=[...document.querySelectorAll('canvas.face')];
     P.buttons.replaceChildren();
+    const face=content.querySelector('canvas');
+    P.lineAt=P.clock/1000;
+    P.reading=0;
+    const choice=action==='choose';
+    const min=P.still?360:Math.max(480,minimumShot[id]||0);
+    P.mode.hidden=choice;
     return guard(new Promise(resolve=>{
-      const choice=action==='choose';
+      const finish=(key,manual)=>{
+        if(P.card.hidden || !P.on || !P.speaking) return;
+        P.speaking=null;
+        if(manual) ST.Audio.sfx('click');
+        P.card.hidden=true; resolve(key);
+      };
+      let elapsed=0,ready=false;
+      P.speaking=dt=>{
+        elapsed+=dt;
+        if(!ready && elapsed>=min){
+          ready=true;
+          for(const b of P.buttons.children)b.disabled=false;
+        }
+        if(face && elapsed>Math.max(1200,content.textContent.length*49))face.dataset.talk='0';
+        if(!choice && timer(dt,duration) && ready)finish(action,false);
+      };
+      P.buttons.classList.toggle('np-timed',!choice);
+      P.el.style.setProperty('--reading','0');
       for(const key of choice?['npA','npB']:[action]){
         const b=document.createElement('button');
         b.className='btn '+(choice?'np-choice':'primary pro-next');
-        b.textContent=T(key);
+        b.disabled=true;
+        b.textContent=T(key==='proNext'?'npNextLine':key);
         b.dataset.step=key;
-        b.onclick=()=>{
-          if(P.card.hidden || !P.on) return;
-          ST.Audio.sfx('click'); P.card.hidden=true; resolve(key);
-        };
+        b.onclick=e=>{if(ready && e.detail<=1)finish(key,true);};
         P.buttons.append(b);
       }
     }));
@@ -247,10 +310,24 @@
     const g=P.goal;
     g.querySelector('b').textContent=line(id);
     g.querySelector('small').textContent=line(id+1);
-    g.hidden=false; P.want=want; P.hit=null;
+    g.hidden=false; g.disabled=true; P.want=want; P.hit=null;
+    P.mode.hidden=false; P.el.append(P.mode);
+    P.reading=0; P.el.style.setProperty('--reading','0');
+    const duration=Math.max(4800,readingTime(g.textContent));
     return guard(new Promise(resolve=>{
-      g.onclick=()=>{
-        g.hidden=true; g.onclick=null; P.want=null; P.hit=null; ST.Audio.sfx('select'); resolve();
+      let elapsed=0;
+      const finish=manual=>{
+        if(!P.want || g.disabled)return;
+        g.hidden=true; g.onclick=null; P.want=null; P.hit=null; P.speaking=null;
+        P.card.querySelector('.np-nav').prepend(P.mode);
+        if(manual)ST.Audio.sfx('select');
+        resolve();
+      };
+      g.onclick=e=>{if(e.detail<=1)finish(true);};
+      P.speaking=dt=>{
+        elapsed+=dt;
+        if(elapsed>=550 && P.hit)g.disabled=false;
+        if(timer(dt,duration))finish(false);
       };
     }));
   }
@@ -260,11 +337,15 @@
       P.arrive=()=>{P.to=null; P.anchor=typeof to==='function'?to():to; resolve();};
     }));
   }
-  const pause=ms=>guard(sleep(P.still?Math.min(ms,140):ms));
-  const caption=(key,button='proNext')=>promptPage(key,'<p class="np-caption">'+T(key)+'</p>',button);
+  const pause=ms=>guard(new Promise(done=>{
+    P.waiting={until:P.clock+(P.still?Math.min(ms,140):ms),done};
+  }));
+  const caption=(key,button='proNext')=>promptPage(key,'<p class="np-caption">'+T(key)+'</p>',button,readingTime(T(key)));
   async function patrol() {
     scene('bed',1);
-    await page(0,2);
+    await page(0,1);
+    scene('hands'); await page(2);
+    scene('bed');
     await page(3,5);
     scene('orbit',1,'npHome');
     ST.Audio.jingle('launch',true);
@@ -272,7 +353,7 @@
     scene('window');
     await page(8,8,'np9');
     scene('greet');
-    await pause(2100);
+    await pause(3100);
     if(P.still) await caption('npBlink');
     scene('orbit',1,'npHome');
     await page(10,11);
@@ -288,8 +369,8 @@
     P.stone=true;
     ST.Audio.jingle('discovery',true);
     scene('stone');
-    await page(18,19);
-    scene('memory'); await pause(1400);
+    await page(18); await page(19);
+    scene('memory'); await pause(2400);
     scene('glyph');
     await page(20,22); await page(23);
 
@@ -303,13 +384,17 @@
     ST.Audio.sfx('pursuit');
     if(P.path==='npA'){
       scene('cover'); await page(30,32);
-      scene('gap'); await page(33);
-      scene('answer'); await pause(2100);
+      scene('gap');
+      if(!P.still) ST.Audio.sfx('npRush');
+      await pause(3350); await page(33);
+      scene('answer'); await pause(3250);
       await page(34);
     }else{
       scene('bait'); await page(35,36);
-      scene('loop'); await page(37,38);
-      scene('answer'); await pause(2100);
+      scene('loop');
+      if(!P.still) ST.Audio.sfx('npRush');
+      await pause(1450); await page(37,38);
+      scene('answer'); await pause(3250);
       await page(39);
     }
     scene('break');
@@ -324,16 +409,61 @@
     ST.Audio.setMood('calm');
     scene('impact');
     await page(42,44);
-    await page(45,46); await page(47,48);
+    await page(45);
+    scene('districts',4,'npDistricts');
+    await page(104,105);
+    scene('underhall',4,'npHall');
+    await page(106);
+    scene('allclear',4,'npDistricts');
+    await page(46); await page(47,48);
     scene('map');
     await goal(49,'home');
     await page(51,51,'npFly');
     await fly(homeLocal,40,3);
     P.ships=[];
     scene('landing',5,'npPalace');
-    ST.Audio.sfx('colonize'); await pause(3200);
+    if(!P.still)ST.Audio.sfx('npApproach');
+    await pause(5050);
+    if(!P.still)ST.Audio.sfx('npTouch');
+    await pause(2150);
   }
 
+  // Der letzte Bildausschnitt bleibt stehen, während sich darunter die echte Karte ausrichtet.
+  async function returnHome() {
+    if(P.still)return;
+    const cv=document.createElement('canvas');
+    const ctx=cv.getContext('2d'), picture=P.screen.firstElementChild;
+    cv.className='np-return';
+    P.el.append(cv);
+    P.departing=true;
+    document.body.classList.add('np-returning');
+    Rn().resize();
+    const sys=UI().state.systems[P.sys];
+    Rn().centerOn(sys.x,sys.y); P.kT=1;
+    UI().view=P.planet.owner===0?{type:'planet',id:P.planet.id}:null;
+    Rn().R.sel={type:'system',id:P.sys};
+    UI().refresh(); ST.Main.paintShipIcons(document);
+    const start=performance.now();
+    return guard(new Promise(resolve=>{
+      function paint(now){
+        if(!P.on || !P.departing)return;
+        try {
+          const t=Math.max(0,(now-start)/1000);
+          const w=innerWidth,h=innerHeight,dpr=Math.min(2,devicePixelRatio||1);
+          if(cv.width!==Math.floor(w*dpr)||cv.height!==Math.floor(h*dpr)){
+            cv.width=Math.floor(w*dpr);cv.height=Math.floor(h*dpr);
+          }
+          ctx.setTransform(dpr,0,0,dpr,0,0);
+          ctx.clearRect(0,0,w,h);
+          ST.Film.retreat(ctx,P,picture,t,w,h);
+          if(t>1.25)P.el.classList.add('np-revealing');
+          if(t<5.4)P.departFrame=requestAnimationFrame(paint);
+          else resolve();
+        }catch(e){console.error(e);P.abort();}
+      }
+      paint(start);
+    }));
+  }
   async function succession() {
     scene('bed',5,'npPalace');
     await page(52,54); await page(55,56); await page(57,58); await page(59,60);
@@ -342,9 +472,9 @@
     scene('bed',5,'npPalace');
     await page(64); await page(65,66); await page(67,68);
     scene('door',5,'npPalace');
-    await pause(1500);
+    await pause(2350);
     scene('farewell',5,'npPalace');
-    // Die Glocken laufen durch den Übergang. Der Text bleibt bis zum Weiterlesen stehen.
+    // Die Glocken laufen durch den Übergang zum nächsten Morgen.
     ST.Audio.sfx('knell');
     let strikes=1;
     P.knell=setInterval(()=>{ ST.Audio.sfx('knell'); if(++strikes===8) clearInterval(P.knell); },1850);
@@ -357,27 +487,30 @@
     await page(74,76); await page(77);
     scene('socket');
     await page(78); await page(79,81,'np82');
-    scene('place'); ST.Audio.sfx('research'); await pause(1300);
+    scene('place'); await pause(1480); ST.Audio.sfx('npTouch'); await pause(940);
     await page(83,83,'np84');
-    scene('crowned'); ST.Audio.jingle('rank',true); await pause(3000);
+    scene('crowned'); await pause(2540); ST.Audio.jingle('rank',true); await pause(2890);
     await page(85,86); await page(87,88); await page(89,90);
-    scene('rise');
+    scene('rise'); await pause(1550);
+    scene('plans',5,'npShift');
     await page(91,92);
+    await page(107,110);
     scene('square',5,'npSquare');
     if(P.path==='npA') await page(93,95);
     else await page(96,98);
     scene('child',5,'npSquare'); await pause(1100);
     await caption('npChild','np99');
-    scene('reply',5,'npSquare'); await pause(1800);
+    scene('reply',5,'npSquare'); await pause(2750);
     await page(100,101); await page(102,103,'npEnd');
-    scene('leave',5,'npSquare'); await pause(3800);
+    scene('leave',5,'npSquare'); await pause(1950);
+    await returnHome();
   }
   async function run(s) {
     const f=s.factions[0], h=s.planets[f.home];
     if(!h || P.on) return;
     Object.assign(P,{on:true,fading:false,planet:h,color:f.color,sys:h.systemId,home:h.id,hIdx:-1,ships:[],
       sig:null,stone:false,beam:null,flare:null,dust:null,want:null,hit:null,anchor:null,to:null,arrive:null,
-      screen:null,scene:null,path:null,lastT:null,k:1,kT:1,still:window.matchMedia('(prefers-reduced-motion: reduce)').matches});
+      screen:null,scene:null,path:null,lineAt:0,lastT:null,k:1,kT:1,still:window.matchMedia('(prefers-reduced-motion: reduce)').matches});
     P.abortP=new Promise((_,reject)=>{ P.abort=()=>reject(SKIP); });
     P.abortP.catch(()=>{});
     document.body.classList.add('prolog');
@@ -398,7 +531,10 @@
       if(e!==SKIP) console.error(e);
       skipped=true;
     } finally {
-      P.on=false;
+      P.on=false; P.speaking=P.waiting=P.mode=null; P.departing=false; P.prev=P.match=null;
+      cancelAnimationFrame(P.departFrame);
+      ST.Film.clear();
+      document.body.classList.remove('np-returning');
       cancelAnimationFrame(P.raf); clearInterval(P.knell);
       window.removeEventListener('keydown',P.key);
       P.want=P.hit=P.arrive=P.to=P.path=null; P.ships=[];
@@ -408,6 +544,7 @@
       document.body.classList.add('prolog-out');
       Rn().resize(); Rn().centerOn(sys.x,sys.y); R.cam.zoom=1.1;
       P.kT=1; P.fading=true;
+      if(skipped || P.still){ P.k=1; P.fading=false; Rn().R.pro=null; }
       UI().view=h.owner===0?{type:'planet',id:h.id}:null;
       R.sel={type:'system',id:P.sys};
       UI().refresh(); ST.Main.paintShipIcons(document);

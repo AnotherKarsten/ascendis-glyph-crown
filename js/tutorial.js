@@ -233,7 +233,12 @@
   function reveal(el) { if (el && el.scrollIntoView && el.id !== 'map' && el.id !== 'side') el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' }); }
 
   function state() { return ST.Main.state; }
-  function cur() { const s = state(); return s && s.tutorial && s.tutorial.active ? STEPS[s.tutorial.step] : null; }
+  const firstOrder = { ...STEPS[3], id: 'buildP', hl: '.first-shift', show: STEPS[1].show };
+  function cur() {
+    const s = state(), st = s?.tutorial?.active ? STEPS[s.tutorial.step] : null;
+    if (st?.id === 'build' && ST.HomeUI?.shiftChoice(s, s.planets[s.factions[0].home])) return firstOrder;
+    return st;
+  }
   const tips = s => !!(s && s.tutorial && !s.tutorial.tipsOff);
 
   function start(s) { s.tutorial = { active: true, step: 0, seen: {}, q: [] }; TU.flags = {}; if (STEPS[0].show) STEPS[0].show(); render(); }
@@ -252,7 +257,7 @@
     if (s.tutorial.step >= STEPS.length) { s.tutorial.active = false;
       s.tutorial.justFinished = true;
       closeBox(); update(); return; }
-    const st = STEPS[s.tutorial.step];
+    const st = cur();
     if (st.show) st.show();
     ST.Audio && ST.Audio.sfx('select');
     render();

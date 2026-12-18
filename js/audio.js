@@ -584,6 +584,18 @@
       case 'build': [523, 659, 784].forEach((f, i) => { voice('sine', f, t + i * 0.06, 0.02, 0.1, { release: 0.35, bus, send: rv }); voice('sine', f * 4, t + i * 0.06, 0.01, 0.02, { release: 0.08, bus }); }); break;
       case 'error': voice('triangle', 247, t, 0.07, 0.11, { release: 0.08, cutoff: 1000, bus }); voice('triangle', 196, t + 0.1, 0.1, 0.11, { release: 0.12, cutoff: 900, bus }); break;
       // Totenglocke: schwer, tief, mit kleiner Terz im Klang (traurig), langer Nachhall
+      case 'npApproach':
+        voice('sine',61,t,5.1,.07,{glide:2,attack:.9,release:.38,bus});
+        noiseHit(t+.5,4.7,.095,460,'lowpass',bus);
+        break;
+      case 'npTouch':
+        noiseHit(t,.14,.12,910,'lowpass',bus);
+        kick(t,.34,bus,73,30,.38);
+        break;
+      case 'npRush':
+        noiseHit(t,.82,.08,1320,'lowpass',bus);
+        noiseHit(t+1.52,1.08,.12,880,'lowpass',bus);
+        break;
       case 'knell': {
         const f0 = 98;
         [[0.5, 0.55, 7], [1, 1, 6], [1.19, 0.5, 4.5], [1.5, 0.3, 3.5], [2, 0.42, 3], [2.52, 0.18, 2.2], [3, 0.12, 1.6], [4.2, 0.06, 1.1]].forEach(([m, g, l]) =>

@@ -25,9 +25,9 @@ Du kannst Kolonien, Transporte und Verteidigung direkt auf der Sternenkarte plan
 
 ## Spielen
 
-[Direkt spielen](https://anotherkarsten.github.io/ascendis-glyph-crown/) oder [Version 1.8.0 als ZIP herunterladen](https://github.com/AnotherKarsten/ascendis-glyph-crown/releases/download/v1.8.0/ascendis-glyph-crown-v1.8.0.zip). Entpacke die ZIP-Datei und öffne `index.html` per Doppelklick. Die Sprache kannst du im Hauptmenü zwischen Deutsch und Englisch wechseln.
+[Direkt spielen](https://anotherkarsten.github.io/ascendis-glyph-crown/) oder [Version 1.9.0 als ZIP herunterladen](https://github.com/AnotherKarsten/ascendis-glyph-crown/releases/download/v1.9.0/ascendis-glyph-crown-v1.9.0.zip). Entpacke die ZIP-Datei und öffne `index.html` per Doppelklick. Die Sprache kannst du im Hauptmenü zwischen Deutsch und Englisch wechseln.
 
-Für die fünf Szenen der **Nachtpatrouille** aktiviere beim neuen Spiel **Mit Prolog starten**. Wähle im Trümmergürtel, wie du Kade hilfst. Der Kurzstart lässt sich unabhängig davon einschalten. Er führt dich durch die ersten Schritte auf der Heimatwelt.
+Für die fünf Szenen der **Nachtpatrouille** aktiviere beim neuen Spiel **Mit Prolog starten**. Wähle im Trümmergürtel, wie du Kade hilfst. Die Gespräche laufen Satz für Satz. Du kannst die Automatik jederzeit anhalten. Nach der Krönung entscheidest du auf deiner Heimatwelt, ob du zuerst die Vorkammer freilegst, ein Tiefbohrwerk baust oder einen anderen Auftrag vergibst. Der Kurzstart lässt sich unabhängig davon einschalten. Er führt dich durch die ersten Schritte auf der Heimatwelt.
 
 ## Spielstände
 
@@ -97,9 +97,9 @@ You can plan colonies, transport and defence directly on the star map. Construct
 
 ## Playing
 
-[Play online](https://anotherkarsten.github.io/ascendis-glyph-crown/) or [download version 1.8.0 as a ZIP file](https://github.com/AnotherKarsten/ascendis-glyph-crown/releases/download/v1.8.0/ascendis-glyph-crown-v1.8.0.zip). Extract the archive and double-click `index.html`. You can switch between German and English in the main menu.
+[Play online](https://anotherkarsten.github.io/ascendis-glyph-crown/) or [download version 1.9.0 as a ZIP file](https://github.com/AnotherKarsten/ascendis-glyph-crown/releases/download/v1.9.0/ascendis-glyph-crown-v1.9.0.zip). Extract the archive and double-click `index.html`. You can switch between German and English in the main menu.
 
-To play the five scenes of **Night Patrol**, select **Start with prologue** when starting a new game. In the debris belt, choose how to help Kade. You can enable the quick start separately. It guides you through your first steps on the homeworld.
+To play the five scenes of **Night Patrol**, select **Start with prologue** when starting a new game. In the debris belt, choose how to help Kade. Dialogue plays one line at a time. You can pause automatic playback at any time. After the coronation, decide whether to uncover the antechamber, build a deep drill or give a different order on your homeworld. You can enable the quick start separately. It guides you through your first steps on the homeworld.
 
 ## Saved games
 

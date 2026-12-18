@@ -299,7 +299,7 @@
     // Systemansicht: ein System ist groß aufgezoomt (wie im Prolog), die weite Karte tritt zurück
     const foc = R.pro || R.focus;
     // Die weite Karte blendet beim Hineinzoomen weich aus und beim Herauszoomen weich ein (Prolog: hart)
-    const wideA = !foc ? 1 : R.pro ? (foc.k > 1.25 ? 0 : 1) : Math.max(0, Math.min(1, (2.2 - foc.k) / 1.0)), wide = wideA > 0.01;
+    const wideA = !foc ? 1 : R.pro && !foc.departing ? (foc.k > 1.25 ? 0 : 1) : Math.max(0, Math.min(1, (2.2 - foc.k) / 1.0)), wide = wideA > 0.01;
     ctx.globalAlpha = wideA;
     // Reichweite der gewählten eigenen Flotte
     const selFleet = R.sel && R.sel.type === 'fleet' ? state.fleets.find(f => f.id === R.sel.id) : null;

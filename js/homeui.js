@@ -10,16 +10,47 @@
   const fxList = fx => `<ul class="ev-fx">${fx.map(UI().eventFx).join('')}</ul>`;
 
   // ---------- Kammer unter der Hauptstadt: Karte im Planetenfenster ----------
+  function firstShift(s, pl) {
+    return s.turn === 1 && s.prolog?.done && !s.prolog.skipped && pl?.id === s.factions[0].home &&
+      pl.owner === 0 && pl.chamber?.stage === 0 && !pl.chamber.pick0;
+  }
+  function shiftChoice(s, pl) {
+    if (!firstShift(s, pl) || pl.queue.length || G.bl(pl, 'mine')) return false;
+    const mine = G.buildingOption(s, pl, 'mine');
+    return mine.reqOk && !mine.maxed;
+  }
+  function shiftCard(s, pl) {
+    // Beide Knöpfe benutzen die normale Auftragsvergabe samt Materialprüfung.
+    const dig = H().chamberOption(s, pl), mine = G.buildingOption(s, pl, 'mine');
+    const order = (key, action, o) => `<div class="shift-order">
+      <b>${T(key === 'Dig' ? 'npFirstVaro' : 'npFirstSolen')}</b>
+      <p>${T('np' + key + 'Plan')}</p>
+      <div class="cost">${UI().costHtml(o.cost, s.factions[0], pl)}</div>
+      <button class="btn small" ${action} data-id="${pl.id}" ${o.affordable ? '' : 'disabled'}>${T('np' + key + 'Order')}</button></div>`;
+    return `<div class="ruin-card chamber-card first-shift">
+      <div class="ruin-head">${I('industry')}<b>${T('npShift')}</b></div>
+      ${order('Dig', 'data-action="chamber-dig"', dig)}
+      ${order('Mine', 'data-action="build" data-b="mine"', mine)}
+      <p>${T(dig.affordable || mine.affordable ? 'npOrderRule' : 'tooExpensive')}</p></div>`;
+  }
   function chamberCard(s, pl) {
     const c = pl.chamber; if (!c || pl.owner !== 0) return '';
+    if (shiftChoice(s, pl)) return shiftCard(s, pl);
     const steps = [1, 2, 3].map(i => `<span class="dig-step ${c.stage >= i ? 'done' : ''}">${I(i === 3 ? 'star' : i === 2 ? 'research' : 'ruin')}<small>${T('chStep_' + i)}</small></span>`).join('<i class="dig-line"></i>');
     let body;
     if (c.pick0) body = `<p>${T('chPickWait')}</p><div class="actions"><button class="btn ruin" data-action="chamber-show" data-stage="1">${I('next')} ${T('chPickBtn')}</button></div>`;
     else if (c.stage >= 3) body = `<p>${T('chDone')}</p>`;
     else {
       const o = H().chamberOption(s, pl);
-      body = `<p>${T('chNext_' + (c.stage + 1))}</p>
-        ${o.queued ? `<span class="sub">${I('industry')} ${T('digRunning')}</span>` : `<div class="cost">${UI().costHtml(o.cost, s.factions[0], pl)}</div><div class="actions"><button class="btn ruin" data-action="chamber-dig" data-id="${pl.id}" ${o.affordable ? '' : 'disabled'}>${I('ruin')} ${T('chDig', { n: c.stage + 1 })}</button></div>`}`;
+      const place = pl.queue.findIndex(q => q.kind === 'chamber');
+      const status = place > 0 ? T('npWait', { n: place + 1 }) : pl.queue[0]?.wait > 0 ? T('npMaterials') : T('digRunning');
+      let text = T('chNext_' + (c.stage + 1));
+      if (firstShift(s, pl)) {
+        if (place === 0 && !pl.queue[0].wait) text = T('npDigFirst');
+        else if (!o.queued) text = T(pl.queue[0]?.id === 'mine' ? 'npMineFirst' : 'npChamber');
+      }
+      body = `<p>${text}</p>
+        ${o.queued ? `<span class="sub">${I('industry')} ${status}</span>` : `<div class="cost">${UI().costHtml(o.cost, s.factions[0], pl)}</div><div class="actions"><button class="btn ruin" data-action="chamber-dig" data-id="${pl.id}" ${o.affordable ? '' : 'disabled'}>${I('ruin')} ${T('chDig', { n: c.stage + 1 })}</button></div>`}`;
     }
     const reread = c.stage ? `<div class="ch-reread">${[0, 1, 2, 3].filter(i => i <= c.stage).map(i => `<button class="link" data-action="chamber-show" data-stage="${i}">${I('messages')} ${T('chStepShort_' + i)}</button>`).join('')}</div>` : '';
     return `<div class="ruin-card chamber-card"><div class="ruin-head">${I('ruin')}<div class="grow"><b>${T('chamberTitle')}</b><div class="sub">${T('chamberSub')}</div></div></div>
@@ -547,5 +578,5 @@
     return hidden ? `<${tag} class="b-more${kind === 'ship' ? ' b-more-grid' : ''}"><span class="b-more-ico">${I('lock')}</span><span class="grow sub">${T(kind === 'ship' ? 'bMoreShip' : kind === 'project' ? 'bMoreProj' : 'bMore', { n: hidden })}</span><button class="btn small fixed" data-action="open-research">${I('research')} ${T('btnResearch')}</button></${tag}>` : '';
   }
 
-  ST.HomeUI = { colonyNext, showFirsts, pickFirst, raidCard, showRaidWarn, showCouncil, focusHome, tasksCard, tasksBook, taskAdvice, pathAdvice, taskToasts, showWindow, chamberCard, showChamber, pickChamber, showIntro, showLiftoff, applyMenus, markSeen, showIntros, introMenu, openMenu, buildFilter, lockedLine, guideOn, MENUS };
+  ST.HomeUI = { colonyNext, showFirsts, pickFirst, raidCard, showRaidWarn, showCouncil, focusHome, tasksCard, tasksBook, taskAdvice, pathAdvice, taskToasts, showWindow, shiftChoice, chamberCard, showChamber, pickChamber, showIntro, showLiftoff, applyMenus, markSeen, showIntros, introMenu, openMenu, buildFilter, lockedLine, guideOn, MENUS };
 })();

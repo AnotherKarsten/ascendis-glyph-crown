@@ -2557,6 +2557,13 @@ body.turn-running #news-ticker { opacity: 0.3; }
 
 /* Heimatwelt-Epoche: Kammer, begleitende Einführung */
 .guide-hidden { display: none !important; }
+.first-shift { scroll-margin-top: min(154px, 22vh); }
+.first-shift .shift-order { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 8px; align-items: center; padding: 9px 0; border-bottom: 1px solid #bca3ff40; }
+.first-shift .shift-order b, .first-shift .shift-order p { grid-column: 1 / -1; margin: 0; }
+.first-shift .shift-order b { color: #ffe2aa; font-size: 13px; }
+.first-shift .cost { display: flex; flex-wrap: wrap; margin: 0; }
+.first-shift .btn { white-space: normal; }
+.first-shift > p { margin-bottom: 0; }
 .chamber-card .ch-reread { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; }
 .chamber-card .ch-reread .link { font-size: 11.5px; white-space: nowrap; }
 .b-more { display: flex; gap: 10px; align-items: center; padding: 8px 9px; border-radius: 9px; border: 1px dashed rgba(255,255,255,0.14); }
@@ -2754,8 +2761,8 @@ table.cmp .sort-ar { font-size: 9px; margin-left: 3px; color: var(--accent); }
 @keyframes seqPulse { 0% { box-shadow: 0 0 0 0 rgba(255, 214, 120, .55), 0 4px 12px rgba(0, 0, 0, .35); } 100% { box-shadow: 0 0 0 14px rgba(255, 214, 120, 0), 0 4px 12px rgba(0, 0, 0, .35); } }
 
 /* ---------- Prolog: Nachtpatrouille (Kinoränder, Funk, Ziel) ---------- */
-body.prolog #topbar, body.prolog #side, body.prolog #end-turn-box, body.prolog #path-box, body.prolog #tutorial, body.prolog #news-ticker, body.prolog .seq-pill { display: none !important; }
-body.prolog-out #topbar, body.prolog-out #side, body.prolog-out #end-turn-box { animation: proIn 1.6s ease-out both; }
+body.prolog:not(.np-returning) #topbar, body.prolog:not(.np-returning) #side, body.prolog:not(.np-returning) #end-turn-box, body.prolog:not(.np-returning) #path-box, body.prolog:not(.np-returning) #tutorial, body.prolog:not(.np-returning) #news-ticker, body.prolog:not(.np-returning) .seq-pill { display: none !important; }
+body.np-returning #tutorial {display:none!important;}
 @keyframes proIn { from { opacity: 0; } to { opacity: 1; } }
 #prolog-hud { position: fixed; inset: 0; z-index: 15; pointer-events: none; }
 #prolog-hud .pro-click { position: absolute; inset: 0; pointer-events: auto; }
@@ -2790,7 +2797,13 @@ body.prolog-out #tutorial, #prolog-hud [hidden], #prolog-hud.out > :not(.pro-tit
 #prolog-hud .pro-cap b { font-size:clamp(15px,2.1vh,21px); }
 #prolog-hud .pro-skip { justify-self:end; opacity:1; }
 #prolog-hud .pro-goal { pointer-events:auto; cursor:pointer; top:auto; bottom:5%; text-align:left; width:max-content; max-width:92vw; }
-#prolog-hud:has(.np-stage:not([hidden])) { background:radial-gradient(ellipse at 50% 35%,#142139,#040713 75%); }
+#prolog-hud::before { content:""; position:absolute; inset:0; background:radial-gradient(ellipse at 50% 35%,#142139,#040713 75%); }
+#prolog-hud::before, #prolog-hud .np-stage { transition:opacity .55s; }
+#prolog-hud[data-scene="map"]::before, #prolog-hud[data-scene="map"] .np-stage, #prolog-hud.np-revealing::before, #prolog-hud.out::before { opacity:0; }
+#prolog-hud .np-stage { position:relative; }
+body.np-returning #prolog-hud :is(.np-stage,.pro-cap,.pro-bar) { visibility:hidden; }
+#prolog-hud .np-return { position:fixed; inset:0; width:100vw; height:100vh; pointer-events:none; z-index:2; }
+#prolog-hud .pro-skip { z-index:3; }
 .np-stage { grid-area:2/1; grid-template: minmax(0,1fr) / minmax(0,1fr); min-height:0; min-width:0; margin:.6rem 0; display:grid; place-items:center; }
 .np-stage canvas { display:block; object-fit:contain; height:100%; width:100%; min-height:0; min-width:0; max-width:1460px; }
 .np-card { position:relative; z-index:1; grid-area:3/1; width:min(940px,100%); min-width:0; justify-self:center; pointer-events:auto; padding:0 3px; }
@@ -3312,4 +3325,41 @@ details.tr-sec > summary::-webkit-details-marker { display: none; }
   #modal-root:has(.intro-research) { padding-bottom: min(28vh, 220px); }
   .modal.research-modal.intro-research { max-height: 66vh; }
   body:has(.intro-research) #tutorial { top: auto; bottom: 12px; max-height: 28vh; }
+}
+
+/* Fester Bildausschnitt auch beim Sprecherwechsel und beim Warten auf Eingaben. */
+#prolog-hud { grid-template-rows:48px minmax(0,1fr) clamp(176px,24vh,212px); }
+.np-card { align-self:center; }
+.np-content { max-height:clamp(112px,calc(24vh - 60px),152px); }
+.np-nav { display:flex; align-items:center; gap:5px; margin-top:8px; padding:0 6px; }
+.np-nav .np-buttons { flex:1; position:relative; margin:0; padding:0; }
+.np-nav .np-auto { color:#b5c5df; border-color:#526175; white-space:normal; }
+.np-auto::before { content:"○ "; }
+.np-auto[aria-pressed=true]::before { content:"● "; color:#7ee1cf; }
+.np-autoplay .np-timed .pro-next { background:transparent; color:#b8cbe2; border-color:transparent; font-weight:400; }
+.np-autoplay .np-timed .pro-next:enabled:hover { color:#fff; border-color:#758aa6; }
+.np-autoplay .np-timed::after, .np-autoplay .pro-goal::after { content:""; position:absolute; inset:auto 6px 0; height:2px; background:#7ee1cf; transform:scaleX(var(--reading,0)); transform-origin:left; }
+#prolog-hud > .np-auto { position:absolute; bottom:16px; left:50%; transform:translateX(-50%); pointer-events:auto; background:#122239; }
+#prolog-hud .pro-goal { bottom:68px; }
+#prolog-hud .pro-goal:disabled { opacity:1; }
+#prolog-hud .np-buttons button:disabled { opacity:.62; cursor:default; }
+.np-row { animation:npSpeak .24s ease-out; --offset:-8px; }
+.np-mine { --offset:8px; }
+@keyframes npSpeak { from {opacity:0; transform:translateX(var(--offset));} }
+@media (max-width:700px) {
+  #prolog-hud { grid-template-rows:55px minmax(0,1fr) min(39vh,254px); }
+  .np-content { max-height:min(23vh,153px); }
+  .np-nav { flex-wrap:wrap; justify-content:center; }
+  .np-buttons:has(.np-choice) { flex-basis:100%; }
+  .np-nav .np-auto { font-size:12px; padding:5px 7px; }
+}
+@media (max-height:560px) {
+  #prolog-hud { grid-template-rows:38px minmax(0,1fr) 126px; }
+  .np-content { max-height:75px; }
+  .np-nav { flex-wrap:nowrap; margin-top:3px; }
+  .np-nav .np-buttons { flex-basis:auto; }
+  .np-stage { margin:2px 0; }
+}
+@media (prefers-reduced-motion:reduce) {
+  #prolog-hud::before, #prolog-hud .np-stage, .np-row { animation:none; transition:none; }
 }
